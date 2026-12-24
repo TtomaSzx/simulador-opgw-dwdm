@@ -57,15 +57,9 @@ export const ManeuverPanel: React.FC<ManeuverPanelProps> = ({
               </label>
               <select
                 id="maneuver-circuit-select"
+                className="select-input"
                 value={activeCircuit?.id ?? ''}
                 onChange={(e) => onSelectCircuit(e.target.value)}
-                style={{
-                  padding: '6px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid var(--border-strong)',
-                  fontSize: '0.8rem',
-                  background: '#ffffff',
-                }}
               >
                 {state.circuits.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -93,7 +87,7 @@ export const ManeuverPanel: React.FC<ManeuverPanelProps> = ({
                       padding: '8px 10px',
                       borderRadius: '8px',
                       border: '1px solid var(--border-subtle)',
-                      background: isCurrent ? 'var(--bg-subtle)' : '#ffffff',
+                      background: isCurrent ? 'var(--bg-subtle)' : 'var(--bg-surface)',
                     }}
                   >
                     <div>

@@ -21,6 +21,54 @@ export interface SwitchPort {
   dwdmChannelId?: string;
 }
 
+export interface OltPort {
+  id: string;
+  name: string;
+  technology: 'GPON' | 'XGS-PON';
+  status: PortStatus;
+  txPowerDbm: number;
+  rxOnuAvgDbm: number;
+  splitterRatio: '1:16' | '1:32' | '1:64';
+  onusOnline: number;
+  onusTotal: number;
+  serviceVlan: number;
+  description: string;
+}
+
+export interface OltDevice {
+  model: string;
+  uplinkSpeed: string;
+  ports: OltPort[];
+}
+
+export interface RouterInterface {
+  id: string;
+  name: string;
+  ipAddress: string;
+  vlan: number;
+  status: PortStatus;
+  ospfCost: number;
+  description: string;
+}
+
+export interface BgpPeer {
+  id: string;
+  peerIp: string;
+  peerSiteId: string;
+  peerSiteName: string;
+  asn: number;
+  vrf: string;
+  status: 'Established' | 'Down';
+}
+
+export interface RouterDevice {
+  model: string;
+  asn: number;
+  loopbackIp: string;
+  interfaces: RouterInterface[];
+  bgpPeers: BgpPeer[];
+}
+
 export interface SiteNode {
   id: string;
   name: string;
@@ -32,6 +80,8 @@ export interface SiteNode {
   opticalEquipment: string;
   switchModel: string;
   ports: SwitchPort[];
+  olt?: OltDevice;
+  router?: RouterDevice;
 }
 
 export interface OpgwLink {
@@ -99,7 +149,7 @@ export interface NetworkLogEntry {
   id: string;
   timestamp: string;
   severity: LogSeverity;
-  category: 'OPGW' | 'DWDM' | 'SWITCH' | 'PROTEÇÃO' | 'MANOBRA';
+  category: 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
   message: string;
 }
 

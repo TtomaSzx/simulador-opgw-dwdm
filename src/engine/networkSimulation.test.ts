@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createInitialNetworkState } from './initialTopology';
 import {
   advanceManeuverStep,
+  cycleOltSplitter,
   recalculateNetworkState,
   setLinkStatus,
   startManeuver,
+  toggleOltPortStatus,
   togglePortVlan,
+  toggleRouterInterfaceStatus,
   toggleSwitchPortStatus,
 } from './networkSimulation';
 
@@ -92,5 +95,37 @@ describe('Motor de Simulação OPGW / DWDM / Transportes', () => {
     state = advanceManeuverStep(state);
     expect(state.activeManeuver?.step).toBe(4);
     expect(state.activeManeuver?.completed).toBe(true);
+  });
+
+  it('interrompe circuito OLT quando porta PON é desligada e atualiza splitter óptico', () => {
+    let state = recalculateNetworkState(createInitialNetworkState());
+
+    state = toggleOltPortStatus(state, 'sp', 'sp-olt-1');
+    const ftthDown = state.circuits.find((c) => c.id === 'cir-ftth')!;
+    expect(ftthDown.activePath).toBe('down');
+    expect(ftthDown.downReason).toContain('OLT');
+
+    state = toggleOltPortStatus(state, 'sp', 'sp-olt-1');
+    expect(state.circuits.find((c) => c.id === 'cir-ftth')!.activePath).toBe('working');
+
+    state = cycleOltSplitter(state, 'sp', 'sp-olt-1');
+    const spOltPort = state.sites.find((s) => s.id === 'sp')!.olt!.ports[0];
+    expect(spOltPort.splitterRatio).toBe('1:64');
+    expect(spOltPort.rxOnuAvgDbm).toBe(-22.6);
+  });
+
+  it('derruba interface L3 do roteador e atualiza sessão BGP dinamicamente', () => {
+    let state = recalculateNetworkState(createInitialNetworkState());
+
+    // Desliga Eth-Trunk1.205 em SP-Centro
+    state = toggleRouterInterfaceStatus(state, 'sp', 'sp-r1');
+    const corpDown = state.circuits.find((c) => c.id === 'cir-corp')!;
+    expect(corpDown.activePath).toBe('down');
+    expect(corpDown.downReason).toContain('Roteador');
+
+    // Desliga também Eth-Trunk1.510 -> todas as interfaces locais down -> BGP cai
+    state = toggleRouterInterfaceStatus(state, 'sp', 'sp-r2');
+    const spRouter = state.sites.find((s) => s.id === 'sp')!.router!;
+    expect(spRouter.bgpPeers.every((p) => p.status === 'Down')).toBe(true);
   });
 });

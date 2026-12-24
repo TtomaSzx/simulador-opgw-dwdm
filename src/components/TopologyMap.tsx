@@ -261,8 +261,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   width="92"
                   height="22"
                   rx="6"
-                  fill={isSelected ? '#0f172a' : '#ffffff'}
-                  stroke={isSelected ? '#0f172a' : '#cbd5e1'}
+                  fill={isSelected ? 'var(--text-primary)' : 'var(--bg-surface)'}
+                  stroke={isSelected ? 'var(--text-primary)' : 'var(--border-strong)'}
                   strokeWidth="1"
                 />
                 <text
@@ -272,7 +272,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontSize="10"
                   fontFamily="var(--font-mono)"
                   fontWeight="600"
-                  fill={isSelected ? '#ffffff' : '#334155'}
+                  fill={isSelected ? 'var(--bg-surface)' : 'var(--text-secondary)'}
                 >
                   {link.distanceKm}km · {link.status === 'cut' ? 'LOS' : `${link.estimatedOsnrDb ?? 25}dB`}
                 </text>
@@ -280,10 +280,13 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             );
           })}
 
-          {/* 3. Nós (Subestações / POPs com Switches e ROADM) */}
+          {/* 3. Nós (Subestações / POPs com Switches, OLT, Roteador e ROADM) */}
           {sites.map((site) => {
             const isSelected = site.id === selectedSiteId;
-            const hasDownPort = site.ports.some((p) => p.status === 'down');
+            const hasDownPort =
+              site.ports.some((p) => p.status === 'down') ||
+              Boolean(site.olt?.ports.some((p) => p.status === 'down')) ||
+              Boolean(site.router?.interfaces.some((i) => i.status === 'down'));
             const isEndpointOfSelected =
               selectedCircuit &&
               (selectedCircuit.sourceSiteId === site.id || selectedCircuit.targetSiteId === site.id);
@@ -299,25 +302,25 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   <circle
                     r="38"
                     fill="none"
-                    stroke="#0284c7"
+                    stroke="var(--accent-primary)"
                     strokeWidth="2"
                     strokeDasharray="4 3"
                   />
                 )}
 
                 <rect
-                  x="-32"
-                  y="-26"
-                  width="64"
-                  height="52"
+                  x="-34"
+                  y="-27"
+                  width="68"
+                  height="54"
                   rx="12"
-                  fill={isSelected ? '#0f172a' : '#ffffff'}
+                  fill={isSelected ? 'var(--text-primary)' : 'var(--bg-surface)'}
                   stroke={
                     hasDownPort
-                      ? '#d97706'
+                      ? 'var(--status-warn)'
                       : isSelected
-                        ? '#0284c7'
-                        : '#cbd5e1'
+                        ? 'var(--accent-primary)'
+                        : 'var(--border-strong)'
                   }
                   strokeWidth={isSelected ? 2.5 : 1.5}
                   filter="url(#node-shadow)"
@@ -325,35 +328,35 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
 
                 <text
                   x="0"
-                  y="-4"
+                  y="-5"
                   textAnchor="middle"
                   fontSize="13"
                   fontWeight="700"
                   fontFamily="var(--font-mono)"
-                  fill={isSelected ? '#ffffff' : '#0f172a'}
+                  fill={isSelected ? 'var(--bg-surface)' : 'var(--text-primary)'}
                 >
                   {site.shortCode}
                 </text>
 
                 <text
                   x="0"
-                  y="12"
+                  y="10"
                   textAnchor="middle"
-                  fontSize="9"
+                  fontSize="8.5"
                   fontWeight="600"
-                  fill={isSelected ? '#bae6fd' : '#64748b'}
+                  fill={isSelected ? 'var(--accent-primary)' : 'var(--text-muted)'}
                 >
-                  {site.substationVoltage ?? 'POP'}
+                  {site.olt ? 'OLT · L3' : site.router ? 'PE L3' : site.substationVoltage ?? 'POP'}
                 </text>
 
                 {/* Site Name below */}
                 <text
                   x="0"
-                  y="42"
+                  y="43"
                   textAnchor="middle"
                   fontSize="12"
                   fontWeight="700"
-                  fill="#0f172a"
+                  fill="var(--text-primary)"
                 >
                   {site.name}
                 </text>

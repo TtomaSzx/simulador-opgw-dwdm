@@ -44,6 +44,13 @@ export const DIDACTIC_CHAPTERS: DidacticChapter[] = [
       'Para fazer manutenção preventiva sem derrubar clientes, a operação executa uma manobra programada (Make-Before-Break): valida a rota alternativa, pré-provisiona o canal, comuta o tráfego sem perda e só então libera o trecho antigo.',
     highlightActionLabel: 'Preparar Manobra Exemplo',
   },
+  {
+    id: 6,
+    title: '6. OLTs (GPON) e Roteadores L3/BGP',
+    summary:
+      'Na borda de acesso, OLTs atendem dezenas de clientes via splitters ópticos (GPON/XGS-PON), entregam o tráfego nos Switches e sobem para Roteadores PE (OSPF/BGP) que fecham sessões IP sobre o transporte DWDM.',
+    highlightActionLabel: 'Inspecionar OLT & Roteador',
+  },
 ];
 
 interface GuidedTourBannerProps {

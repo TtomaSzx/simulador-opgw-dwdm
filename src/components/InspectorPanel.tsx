@@ -8,6 +8,7 @@ import {
   Network,
   Power,
   Radio,
+  Router,
   Scissors,
   Wrench,
 } from 'lucide-react';
@@ -19,7 +20,7 @@ import type {
 } from '../engine/types';
 import { routeUsesLink } from '../engine/networkSimulation';
 
-export type InspectorTab = 'circuits' | 'optical' | 'switches';
+export type InspectorTab = 'circuits' | 'optical' | 'switches' | 'olt_router';
 
 interface InspectorPanelProps {
   activeTab: InspectorTab;
@@ -37,10 +38,14 @@ interface InspectorPanelProps {
   onSetLinkStatus: (linkId: string, status: OpgwLink['status']) => void;
   onTogglePortStatus: (siteId: string, portId: string) => void;
   onTogglePortVlan: (siteId: string, portId: string, vlan: number) => void;
+  onToggleOltPortStatus: (siteId: string, oltPortId: string) => void;
+  onCycleOltSplitter: (siteId: string, oltPortId: string) => void;
+  onToggleRouterInterfaceStatus: (siteId: string, ifaceId: string) => void;
+  onAdjustRouterOspfCost: (siteId: string, ifaceId: string, delta: number) => void;
   onStartManeuverForCircuit: (circuitId: string) => void;
 }
 
-const KNOWN_VLANS = [102, 205, 301, 410];
+const KNOWN_VLANS = [102, 205, 301, 410, 510];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   activeTab,
@@ -58,6 +63,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSetLinkStatus,
   onTogglePortStatus,
   onTogglePortVlan,
+  onToggleOltPortStatus,
+  onCycleOltSplitter,
+  onToggleRouterInterfaceStatus,
+  onAdjustRouterOspfCost,
   onStartManeuverForCircuit,
 }) => {
   const selectedLink = links.find((l) => l.id === selectedLinkId) ?? links[0];
@@ -78,7 +87,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className={`tab-btn ${activeTab === 'circuits' ? 'active' : ''}`}
           onClick={() => onChangeTab('circuits')}
         >
-          <Activity size={15} />
+          <Activity size={14} />
           Circuitos
         </button>
         <button
@@ -88,8 +97,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className={`tab-btn ${activeTab === 'optical' ? 'active' : ''}`}
           onClick={() => onChangeTab('optical')}
         >
-          <Radio size={15} />
-          OPGW &amp; DWDM
+          <Radio size={14} />
+          OPGW/DWDM
         </button>
         <button
           type="button"
@@ -98,8 +107,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className={`tab-btn ${activeTab === 'switches' ? 'active' : ''}`}
           onClick={() => onChangeTab('switches')}
         >
-          <Cpu size={15} />
-          Switches &amp; VLANs
+          <Cpu size={14} />
+          Switches
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'olt_router'}
+          className={`tab-btn ${activeTab === 'olt_router' ? 'active' : ''}`}
+          onClick={() => onChangeTab('olt_router')}
+        >
+          <Router size={14} />
+          OLT &amp; L3
         </button>
       </div>
 
@@ -313,7 +332,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         borderRadius: '8px',
                         border: '1px solid var(--border-subtle)',
                         borderLeft: `4px solid ${ch.color}`,
-                        background: isActiveHere ? '#ffffff' : 'var(--bg-subtle)',
+                        background: isActiveHere ? 'var(--bg-surface)' : 'var(--bg-subtle)',
                         opacity: isActiveHere ? 1 : 0.65,
                       }}
                     >
@@ -409,7 +428,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           type="button"
                           onClick={() => onTogglePortVlan(selectedSite.id, port.id, vlan)}
                           className={`vlan-chip ${enabled ? '' : 'inactive'}`}
-                          style={{ border: '1px solid #c7d2fe', cursor: 'pointer' }}
+                          style={{ border: '1px solid var(--accent-primary-border)', cursor: 'pointer' }}
                         >
                           {enabled ? <CheckCircle2 size={11} /> : null}
                           VLAN {vlan}
@@ -420,6 +439,191 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               </div>
             ))}
+          </>
+        )}
+
+        {activeTab === 'olt_router' && selectedSite && (
+          <>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {sites.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`btn btn-sm ${s.id === selectedSite.id ? 'btn-primary' : ''}`}
+                  onClick={() => onSelectSite(s.id)}
+                >
+                  {s.shortCode}
+                </button>
+              ))}
+            </div>
+
+            {/* OLT Section */}
+            <div className="item-box">
+              <div className="item-box-top">
+                <div>
+                  <h3 className="item-title">
+                    {selectedSite.olt ? selectedSite.olt.model : `OLT não instalada em ${selectedSite.name}`}
+                  </h3>
+                  <p className="item-sub">
+                    {selectedSite.olt
+                      ? `Uplink para Switch: ${selectedSite.olt.uplinkSpeed} · Acesso GPON / XGS-PON`
+                      : 'Esta subestação atua apenas como nó de passagem/transporte.'}
+                  </p>
+                </div>
+                {selectedSite.olt && <span className="badge badge-info">OLT Óptica</span>}
+              </div>
+
+              {selectedSite.olt && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                  {selectedSite.olt.ports.map((p) => (
+                    <div
+                      key={p.id}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-subtle)',
+                      }}
+                    >
+                      <div className="item-box-top">
+                        <div>
+                          <div className="mono" style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                            {p.name} ({p.technology})
+                          </div>
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                            {p.description}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${p.status === 'up' ? 'btn-success' : 'btn-danger'}`}
+                          onClick={() => onToggleOltPortStatus(selectedSite.id, p.id)}
+                        >
+                          <Power size={12} />
+                          {p.status === 'up' ? 'UP' : 'DOWN'}
+                        </button>
+                      </div>
+
+                      <div className="meta-row mono" style={{ alignItems: 'center' }}>
+                        <span>TX: +{p.txPowerDbm} dBm</span>
+                        <span>RX ONU: {p.rxOnuAvgDbm} dBm</span>
+                        <span>
+                          ONUs: {p.onusOnline}/{p.onusTotal}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => onCycleOltSplitter(selectedSite.id, p.id)}
+                          title="Alterar taxa de divisão óptica (splitter)"
+                        >
+                          Splitter {p.splitterRatio}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Router L3 Section */}
+            {selectedSite.router && (
+              <div className="item-box selected">
+                <div className="item-box-top">
+                  <div>
+                    <h3 className="item-title">{selectedSite.router.model}</h3>
+                    <p className="item-sub mono">
+                      AS {selectedSite.router.asn} · Loopback {selectedSite.router.loopbackIp}
+                    </p>
+                  </div>
+                  <span className="badge badge-ok">Camada 3 (IP/MPLS)</span>
+                </div>
+
+                <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                    Interfaces L3 &amp; Métrica OSPF:
+                  </span>
+                  {selectedSite.router.interfaces.map((iface) => (
+                    <div
+                      key={iface.id}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-subtle)',
+                      }}
+                    >
+                      <div className="item-box-top">
+                        <div>
+                          <div className="mono" style={{ fontSize: '0.79rem', fontWeight: 700 }}>
+                            {iface.name} · {iface.ipAddress}
+                          </div>
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                            {iface.description}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${iface.status === 'up' ? 'btn-success' : 'btn-danger'}`}
+                          onClick={() => onToggleRouterInterfaceStatus(selectedSite.id, iface.id)}
+                        >
+                          <Power size={12} />
+                          {iface.status === 'up' ? 'UP' : 'DOWN'}
+                        </button>
+                      </div>
+                      <div className="meta-row" style={{ alignItems: 'center' }}>
+                        <span className="vlan-chip">VLAN {iface.vlan}</span>
+                        <span className="mono">OSPF Cost: {iface.ospfCost}</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => onAdjustRouterOspfCost(selectedSite.id, iface.id, -5)}
+                        >
+                          -5
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => onAdjustRouterOspfCost(selectedSite.id, iface.id, 5)}
+                        >
+                          +5
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {selectedSite.router.bgpPeers.length > 0 && (
+                  <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                      Sessões BGP (iBGP / MPLS VPN):
+                    </span>
+                    {selectedSite.router.bgpPeers.map((peer) => (
+                      <div
+                        key={peer.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-subtle)',
+                          fontSize: '0.75rem',
+                        }}
+                      >
+                        <div>
+                          <strong className="mono">{peer.peerIp}</strong> ({peer.peerSiteName}) ·{' '}
+                          <span className="mono">VRF {peer.vrf}</span>
+                        </div>
+                        <span className={`badge ${peer.status === 'Established' ? 'badge-ok' : 'badge-crit'}`}>
+                          {peer.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>

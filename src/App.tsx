@@ -1,13 +1,17 @@
-import { useState } from 'react';
-import { BookOpen, Network, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BookOpen, Moon, Network, RotateCcw, Sun } from 'lucide-react';
 import { createInitialNetworkState } from './engine/initialTopology';
 import {
+  adjustRouterOspfCost,
   advanceManeuverStep,
   cancelManeuver,
+  cycleOltSplitter,
   recalculateNetworkState,
   setLinkStatus,
   startManeuver,
+  toggleOltPortStatus,
   togglePortVlan,
+  toggleRouterInterfaceStatus,
   toggleSwitchPortStatus,
 } from './engine/networkSimulation';
 import type { LayerViewMode, NetworkState } from './engine/types';
@@ -18,6 +22,24 @@ import { EventLog } from './components/EventLog';
 import { GuidedTourBanner } from './components/GuidedTourBanner';
 
 export function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('simulador-theme');
+      return saved === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('simulador-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
   const [network, setNetwork] = useState<NetworkState>(() =>
     recalculateNetworkState(createInitialNetworkState())
   );
@@ -43,7 +65,9 @@ export function App() {
 
   const handleSelectSite = (siteId: string) => {
     setSelectedSiteId(siteId);
-    setInspectorTab('switches');
+    if (inspectorTab !== 'switches' && inspectorTab !== 'olt_router') {
+      setInspectorTab('switches');
+    }
   };
 
   const handleSelectLink = (linkId: string) => {
@@ -99,6 +123,11 @@ export function App() {
       setLayerMode('all');
       setSelectedCircuitId('cir-banco');
       setInspectorTab('circuits');
+    } else if (chapterId === 6) {
+      setLayerMode('all');
+      setInspectorTab('olt_router');
+      setSelectedSiteId('sp');
+      setSelectedCircuitId('cir-ftth');
     }
   };
 
@@ -112,7 +141,7 @@ export function App() {
           <div>
             <h1 className="brand-title">Simulador de Transporte Óptico &amp; Dados</h1>
             <p className="brand-subtitle">
-              OPGW · Canais DWDM · Switches L2/L3 · Comutação 1+1 &amp; Manobras
+              OPGW · DWDM · Switches · OLTs GPON · Roteadores L3/BGP
             </p>
           </div>
         </div>
@@ -123,32 +152,42 @@ export function App() {
               activeCircuitsCount === network.circuits.length ? 'ok' : 'crit'
             }`}
           >
-            Circuitos Ativos: {activeCircuitsCount}/{network.circuits.length}
+            Circuitos: {activeCircuitsCount}/{network.circuits.length}
           </span>
           <span
             className={`metric-pill ${
               healthyLinksCount === network.links.length ? 'ok' : 'warn'
             }`}
           >
-            Enlaces OPGW Íntegros: {healthyLinksCount}/{network.links.length}
+            OPGW: {healthyLinksCount}/{network.links.length}
           </span>
           {switchedCount > 0 && (
-            <span className="metric-pill warn">Em Proteção 1+1: {switchedCount}</span>
+            <span className="metric-pill warn">Proteção 1+1: {switchedCount}</span>
           )}
         </div>
 
         <div className="header-actions">
           <button
             type="button"
+            className="btn"
+            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo noturno'}
+            title={theme === 'dark' ? 'Alternar para Modo Claro' : 'Alternar para Modo Noturno'}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            {theme === 'dark' ? 'Modo Claro' : 'Modo Noturno'}
+          </button>
+          <button
+            type="button"
             className={`btn ${tourOpen ? 'btn-primary' : ''}`}
             onClick={() => setTourOpen((v) => !v)}
           >
             <BookOpen size={15} />
-            Modo Apresentação
+            Apresentação
           </button>
           <button type="button" className="btn" onClick={handleReset}>
             <RotateCcw size={15} />
-            Resetar Rede
+            Resetar
           </button>
         </div>
       </header>
@@ -205,7 +244,7 @@ export function App() {
           selectedLinkId={selectedLinkId}
           selectedCircuitId={selectedCircuitId}
           onSelectCircuit={setSelectedCircuitId}
-          onSelectLink={setSelectedLinkId}
+          onSelectLink={handleSelectLink}
           onSelectSite={setSelectedSiteId}
           onSetLinkStatus={(linkId, status) =>
             setNetwork((prev) => setLinkStatus(prev, linkId, status))
@@ -215,6 +254,18 @@ export function App() {
           }
           onTogglePortVlan={(siteId, portId, vlan) =>
             setNetwork((prev) => togglePortVlan(prev, siteId, portId, vlan))
+          }
+          onToggleOltPortStatus={(siteId, oltPortId) =>
+            setNetwork((prev) => toggleOltPortStatus(prev, siteId, oltPortId))
+          }
+          onCycleOltSplitter={(siteId, oltPortId) =>
+            setNetwork((prev) => cycleOltSplitter(prev, siteId, oltPortId))
+          }
+          onToggleRouterInterfaceStatus={(siteId, ifaceId) =>
+            setNetwork((prev) => toggleRouterInterfaceStatus(prev, siteId, ifaceId))
+          }
+          onAdjustRouterOspfCost={(siteId, ifaceId, delta) =>
+            setNetwork((prev) => adjustRouterOspfCost(prev, siteId, ifaceId, delta))
           }
           onStartManeuverForCircuit={handleStartManeuverForCircuit}
         />

@@ -107,6 +107,28 @@ export function checkSiteSwitchForCircuit(
     };
   }
 
+  // Check OLT PON ports if this VLAN is an OLT service VLAN
+  if (site.olt) {
+    const oltPortsForVlan = site.olt.ports.filter((p) => p.serviceVlan === vlan);
+    if (oltPortsForVlan.length > 0 && !oltPortsForVlan.some((p) => p.status === 'up')) {
+      return {
+        ok: false,
+        reason: `Porta PON da OLT (VLAN ${vlan}) desligada em ${site.name}.`,
+      };
+    }
+  }
+
+  // Check Router L3 interfaces if this VLAN has a routed subinterface
+  if (site.router) {
+    const routerIfacesForVlan = site.router.interfaces.filter((i) => i.vlan === vlan);
+    if (routerIfacesForVlan.length > 0 && !routerIfacesForVlan.some((i) => i.status === 'up')) {
+      return {
+        ok: false,
+        reason: `Interface L3 do Roteador (VLAN ${vlan}) desligada em ${site.name}.`,
+      };
+    }
+  }
+
   return { ok: true };
 }
 
@@ -225,8 +247,35 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
     };
   });
 
+  const updatedSites = state.sites.map((site) => {
+    if (!site.router) return site;
+    const hasLocalInterfaceUp = site.router.interfaces.some((i) => i.status === 'up');
+    const updatedPeers = site.router.bgpPeers.map((peer) => {
+      const peerReachable =
+        hasLocalInterfaceUp &&
+        updatedCircuits.some(
+          (c) =>
+            c.activePath !== 'down' &&
+            c.currentRoute.includes(site.id) &&
+            c.currentRoute.includes(peer.peerSiteId)
+        );
+      return {
+        ...peer,
+        status: peerReachable ? ('Established' as const) : ('Down' as const),
+      };
+    });
+    return {
+      ...site,
+      router: {
+        ...site.router,
+        bgpPeers: updatedPeers,
+      },
+    };
+  });
+
   return {
     ...state,
+    sites: updatedSites,
     links: updatedLinks,
     circuits: updatedCircuits,
     logs: newLogs.slice(0, 60),
@@ -498,3 +547,173 @@ export function cancelManeuver(state: NetworkState): NetworkState {
     ],
   };
 }
+
+export function toggleOltPortStatus(
+  state: NetworkState,
+  siteId: string,
+  oltPortId: string
+): NetworkState {
+  const site = state.sites.find((s) => s.id === siteId);
+  const port = site?.olt?.ports.find((p) => p.id === oltPortId);
+  if (!site || !site.olt || !port) return state;
+
+  const nextStatus = port.status === 'up' ? 'down' : 'up';
+  const nextState: NetworkState = {
+    ...state,
+    sites: state.sites.map((s) =>
+      s.id === siteId && s.olt
+        ? {
+            ...s,
+            olt: {
+              ...s.olt,
+              ports: s.olt.ports.map((p) =>
+                p.id === oltPortId
+                  ? {
+                      ...p,
+                      status: nextStatus,
+                      onusOnline: nextStatus === 'down' ? 0 : Math.floor(p.onusTotal * 0.85),
+                    }
+                  : p
+              ),
+            },
+          }
+        : s
+    ),
+    logs: [
+      createLogEntry(
+        nextStatus === 'down' ? 'warning' : 'success',
+        'OLT',
+        `${site.name} · ${port.name} (${port.technology} VLAN ${port.serviceVlan}) alterada para ${nextStatus.toUpperCase()}.`
+      ),
+      ...state.logs,
+    ],
+  };
+
+  return recalculateNetworkState(nextState);
+}
+
+export function cycleOltSplitter(
+  state: NetworkState,
+  siteId: string,
+  oltPortId: string
+): NetworkState {
+  const site = state.sites.find((s) => s.id === siteId);
+  const port = site?.olt?.ports.find((p) => p.id === oltPortId);
+  if (!site || !site.olt || !port) return state;
+
+  const order: Array<'1:16' | '1:32' | '1:64'> = ['1:16', '1:32', '1:64'];
+  const nextRatio = order[(order.indexOf(port.splitterRatio) + 1) % order.length];
+  const rxByRatio = { '1:16': -17.8, '1:32': -19.4, '1:64': -22.6 } as const;
+  const totalByRatio = { '1:16': 16, '1:32': 32, '1:64': 64 } as const;
+  const nextTotal = totalByRatio[nextRatio];
+  const nextOnline = port.status === 'up' ? Math.floor(nextTotal * 0.85) : 0;
+
+  return {
+    ...state,
+    sites: state.sites.map((s) =>
+      s.id === siteId && s.olt
+        ? {
+            ...s,
+            olt: {
+              ...s.olt,
+              ports: s.olt.ports.map((p) =>
+                p.id === oltPortId
+                  ? {
+                      ...p,
+                      splitterRatio: nextRatio,
+                      rxOnuAvgDbm: rxByRatio[nextRatio],
+                      onusTotal: nextTotal,
+                      onusOnline: nextOnline,
+                    }
+                  : p
+              ),
+            },
+          }
+        : s
+    ),
+    logs: [
+      createLogEntry(
+        'info',
+        'OLT',
+        `${site.name} · ${port.name}: splitter ajustado para ${nextRatio} (RX médio ONU: ${rxByRatio[nextRatio]} dBm).`
+      ),
+      ...state.logs,
+    ],
+  };
+}
+
+export function toggleRouterInterfaceStatus(
+  state: NetworkState,
+  siteId: string,
+  ifaceId: string
+): NetworkState {
+  const site = state.sites.find((s) => s.id === siteId);
+  const iface = site?.router?.interfaces.find((i) => i.id === ifaceId);
+  if (!site || !site.router || !iface) return state;
+
+  const nextStatus = iface.status === 'up' ? 'down' : 'up';
+  const nextState: NetworkState = {
+    ...state,
+    sites: state.sites.map((s) =>
+      s.id === siteId && s.router
+        ? {
+            ...s,
+            router: {
+              ...s.router,
+              interfaces: s.router.interfaces.map((i) =>
+                i.id === ifaceId ? { ...i, status: nextStatus } : i
+              ),
+            },
+          }
+        : s
+    ),
+    logs: [
+      createLogEntry(
+        nextStatus === 'down' ? 'warning' : 'success',
+        'ROTEADOR',
+        `${site.name} · Interface ${iface.name} (${iface.ipAddress}) alterada para ${nextStatus.toUpperCase()}.`
+      ),
+      ...state.logs,
+    ],
+  };
+
+  return recalculateNetworkState(nextState);
+}
+
+export function adjustRouterOspfCost(
+  state: NetworkState,
+  siteId: string,
+  ifaceId: string,
+  delta: number
+): NetworkState {
+  const site = state.sites.find((s) => s.id === siteId);
+  const iface = site?.router?.interfaces.find((i) => i.id === ifaceId);
+  if (!site || !site.router || !iface) return state;
+
+  const nextCost = Math.max(1, Math.min(1000, iface.ospfCost + delta));
+  return {
+    ...state,
+    sites: state.sites.map((s) =>
+      s.id === siteId && s.router
+        ? {
+            ...s,
+            router: {
+              ...s.router,
+              interfaces: s.router.interfaces.map((i) =>
+                i.id === ifaceId ? { ...i, ospfCost: nextCost } : i
+              ),
+            },
+          }
+        : s
+    ),
+    logs: [
+      createLogEntry(
+        'info',
+        'ROTEADOR',
+        `${site.name} · ${iface.name}: métrica OSPF ajustada para custo ${nextCost}.`
+      ),
+      ...state.logs,
+    ],
+  };
+}
+
