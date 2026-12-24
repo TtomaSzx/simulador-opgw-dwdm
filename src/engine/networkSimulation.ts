@@ -1,0 +1,500 @@
+import type {
+  Circuit,
+  NetworkLogEntry,
+  NetworkState,
+  OpgwLink,
+  SiteNode,
+} from './types';
+
+function formatTimestamp(): string {
+  const now = new Date();
+  return now.toTimeString().slice(0, 8);
+}
+
+export function createLogEntry(
+  severity: NetworkLogEntry['severity'],
+  category: NetworkLogEntry['category'],
+  message: string
+): NetworkLogEntry {
+  return {
+    id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: formatTimestamp(),
+    severity,
+    category,
+    message,
+  };
+}
+
+export function findLinkBetween(
+  links: OpgwLink[],
+  siteA: string,
+  siteB: string
+): OpgwLink | undefined {
+  return links.find(
+    (l) => (l.from === siteA && l.to === siteB) || (l.from === siteB && l.to === siteA)
+  );
+}
+
+export function getRouteLinks(route: string[], links: OpgwLink[]): OpgwLink[] {
+  const result: OpgwLink[] = [];
+  for (let i = 0; i < route.length - 1; i++) {
+    const link = findLinkBetween(links, route[i], route[i + 1]);
+    if (link) result.push(link);
+  }
+  return result;
+}
+
+export function routeUsesLink(route: string[], linkId: string, links: OpgwLink[]): boolean {
+  return getRouteLinks(route, links).some((l) => l.id === linkId);
+}
+
+export function calculateLinkMetrics(link: OpgwLink): OpgwLink {
+  const baseLoss = link.distanceKm * link.baseAttenuationDbPerKm;
+  const totalAttenuationDb = Number((baseLoss + link.extraAttenuationDb).toFixed(1));
+  // EDFA inline amplification compensates nominal span loss; ASE noise scales gently with distance
+  const ampStages = Math.floor(link.distanceKm / 100);
+  const estimatedOsnrDb =
+    link.status === 'cut'
+      ? 0
+      : Number(Math.max(8, 27.5 - ampStages * 0.9 - link.extraAttenuationDb * 0.85).toFixed(1));
+
+  let status = link.status;
+  if (status !== 'cut') {
+    status = link.extraAttenuationDb >= 8 || estimatedOsnrDb < 16 ? 'degraded' : 'up';
+  }
+
+  return {
+    ...link,
+    status,
+    totalAttenuationDb,
+    estimatedOsnrDb,
+  };
+}
+
+export function calculateRouteLatencyMs(route: string[], links: OpgwLink[]): number {
+  const routeLinks = getRouteLinks(route, links);
+  const totalKm = routeLinks.reduce((sum, l) => sum + l.distanceKm, 0);
+  // ~5 microseconds per km in optical fiber
+  return Number((totalKm * 0.005).toFixed(2));
+}
+
+export function checkSiteSwitchForCircuit(
+  site: SiteNode,
+  vlan: number
+): { ok: boolean; reason?: string } {
+  const matchingPorts = site.ports.filter((p) => p.vlans.includes(vlan));
+  if (matchingPorts.length === 0) {
+    return {
+      ok: false,
+      reason: `VLAN ${vlan} não configurada no switch de ${site.name}.`,
+    };
+  }
+
+  const activeClientOrAccess = matchingPorts.some((p) => p.status === 'up' && !p.dwdmChannelId);
+  const activeDwdmUplink = matchingPorts.some((p) => p.status === 'up' && Boolean(p.dwdmChannelId));
+
+  if (!activeClientOrAccess) {
+    return {
+      ok: false,
+      reason: `Porta de cliente (VLAN ${vlan}) desligada em ${site.name}.`,
+    };
+  }
+
+  if (!activeDwdmUplink) {
+    return {
+      ok: false,
+      reason: `Uplink Trunk para DWDM (VLAN ${vlan}) indisponível em ${site.name}.`,
+    };
+  }
+
+  return { ok: true };
+}
+
+export function checkRouteHealth(
+  route: string[],
+  circuit: Circuit,
+  sites: SiteNode[],
+  links: OpgwLink[]
+): { ok: boolean; reason?: string } {
+  if (route.length < 2) {
+    return { ok: false, reason: 'Rota inválida.' };
+  }
+
+  // Check physical OPGW links along the route
+  for (let i = 0; i < route.length - 1; i++) {
+    const link = findLinkBetween(links, route[i], route[i + 1]);
+    if (!link) {
+      return { ok: false, reason: `Enlace ausente entre ${route[i]} e ${route[i + 1]}.` };
+    }
+    if (link.status === 'cut') {
+      return { ok: false, reason: `Rompimento de fibra em ${link.name} (LOS).` };
+    }
+  }
+
+  // Check L2 Switch ports and VLANs at ingress and egress sites
+  const sourceSite = sites.find((s) => s.id === circuit.sourceSiteId);
+  const targetSite = sites.find((s) => s.id === circuit.targetSiteId);
+
+  if (sourceSite) {
+    const srcCheck = checkSiteSwitchForCircuit(sourceSite, circuit.vlan);
+    if (!srcCheck.ok) return srcCheck;
+  }
+
+  if (targetSite) {
+    const dstCheck = checkSiteSwitchForCircuit(targetSite, circuit.vlan);
+    if (!dstCheck.ok) return dstCheck;
+  }
+
+  return { ok: true };
+}
+
+export function recalculateNetworkState(state: NetworkState): NetworkState {
+  const updatedLinks = state.links.map(calculateLinkMetrics);
+  const newLogs = [...state.logs];
+
+  const updatedCircuits = state.circuits.map((circuit) => {
+    const prevActive = circuit.activePath;
+    const primaryRoute = circuit.maneuveredPath ?? circuit.workingPath;
+    const primaryCheck = checkRouteHealth(primaryRoute, circuit, state.sites, updatedLinks);
+
+    if (primaryCheck.ok) {
+      const nextActive: Circuit['activePath'] = circuit.maneuveredPath ? 'maneuver' : 'working';
+      if (prevActive === 'protection' && nextActive === 'working') {
+        newLogs.unshift(
+          createLogEntry(
+            'success',
+            'PROTEÇÃO',
+            `${circuit.name}: rota principal restaurada; tráfego normalizado.`
+          )
+        );
+      } else if (prevActive === 'down') {
+        newLogs.unshift(
+          createLogEntry('success', 'OPGW', `${circuit.name}: conectividade restabelecida.`)
+        );
+      }
+      return {
+        ...circuit,
+        activePath: nextActive,
+        currentRoute: primaryRoute,
+        latencyMs: calculateRouteLatencyMs(primaryRoute, updatedLinks),
+        downReason: undefined,
+      };
+    }
+
+    // Primary failed — check 1+1 protection
+    if (circuit.protectionType === '1+1') {
+      const protCheck = checkRouteHealth(circuit.protectionPath, circuit, state.sites, updatedLinks);
+      if (protCheck.ok) {
+        if (prevActive !== 'protection') {
+          newLogs.unshift(
+            createLogEntry(
+              'warning',
+              'PROTEÇÃO',
+              `${circuit.name}: comutação automática 1+1 executada em 18 ms para rota de proteção (${primaryCheck.reason}).`
+            )
+          );
+        }
+        return {
+          ...circuit,
+          activePath: 'protection' as const,
+          currentRoute: circuit.protectionPath,
+          latencyMs: calculateRouteLatencyMs(circuit.protectionPath, updatedLinks),
+          switchoverTimeMs: 18,
+          downReason: primaryCheck.reason,
+        };
+      }
+    }
+
+    // Both failed or unprotected
+    if (prevActive !== 'down') {
+      newLogs.unshift(
+        createLogEntry(
+          'critical',
+          'OPGW',
+          `${circuit.name}: circuito INTERROMPIDO — ${primaryCheck.reason}`
+        )
+      );
+    }
+
+    return {
+      ...circuit,
+      activePath: 'down' as const,
+      currentRoute: [],
+      latencyMs: 0,
+      downReason: primaryCheck.reason,
+    };
+  });
+
+  return {
+    ...state,
+    links: updatedLinks,
+    circuits: updatedCircuits,
+    logs: newLogs.slice(0, 60),
+  };
+}
+
+export function setLinkStatus(
+  state: NetworkState,
+  linkId: string,
+  status: OpgwLink['status']
+): NetworkState {
+  const target = state.links.find((l) => l.id === linkId);
+  if (!target) return state;
+
+  const extraAttenuationDb = status === 'degraded' ? 12 : status === 'up' ? 0 : target.extraAttenuationDb;
+  const logMsg =
+    status === 'cut'
+      ? `Alarme LOS: rompimento simulado no cabo ${target.name} (${target.transmissionLine}).`
+      : status === 'degraded'
+        ? `Alerta óptico: atenuação elevada (+12 dB) em ${target.name}.`
+        : `Enlace ${target.name} reparado e operando com atenuação nominal.`;
+
+  const severity = status === 'cut' ? 'critical' : status === 'degraded' ? 'warning' : 'success';
+
+  const nextState: NetworkState = {
+    ...state,
+    links: state.links.map((l) =>
+      l.id === linkId ? { ...l, status, extraAttenuationDb } : l
+    ),
+    logs: [createLogEntry(severity, 'OPGW', logMsg), ...state.logs],
+  };
+
+  return recalculateNetworkState(nextState);
+}
+
+export function toggleSwitchPortStatus(
+  state: NetworkState,
+  siteId: string,
+  portId: string
+): NetworkState {
+  const site = state.sites.find((s) => s.id === siteId);
+  const port = site?.ports.find((p) => p.id === portId);
+  if (!site || !port) return state;
+
+  const nextStatus = port.status === 'up' ? 'down' : 'up';
+  const nextState: NetworkState = {
+    ...state,
+    sites: state.sites.map((s) =>
+      s.id === siteId
+        ? {
+            ...s,
+            ports: s.ports.map((p) => (p.id === portId ? { ...p, status: nextStatus } : p)),
+          }
+        : s
+    ),
+    logs: [
+      createLogEntry(
+        nextStatus === 'down' ? 'warning' : 'success',
+        'SWITCH',
+        `${site.name} · Porta ${port.name} (${port.connectedTo}) alterada para ${nextStatus.toUpperCase()}.`
+      ),
+      ...state.logs,
+    ],
+  };
+
+  return recalculateNetworkState(nextState);
+}
+
+export function togglePortVlan(
+  state: NetworkState,
+  siteId: string,
+  portId: string,
+  vlan: number
+): NetworkState {
+  const site = state.sites.find((s) => s.id === siteId);
+  const port = site?.ports.find((p) => p.id === portId);
+  if (!site || !port) return state;
+
+  const hasVlan = port.vlans.includes(vlan);
+  const nextVlans = hasVlan
+    ? port.vlans.filter((v) => v !== vlan)
+    : [...port.vlans, vlan].sort((a, b) => a - b);
+
+  const nextState: NetworkState = {
+    ...state,
+    sites: state.sites.map((s) =>
+      s.id === siteId
+        ? {
+            ...s,
+            ports: s.ports.map((p) => (p.id === portId ? { ...p, vlans: nextVlans } : p)),
+          }
+        : s
+    ),
+    logs: [
+      createLogEntry(
+        hasVlan ? 'warning' : 'info',
+        'SWITCH',
+        `${site.name} · Porta ${port.name}: VLAN ${vlan} ${hasVlan ? 'removida' : 'adicionada'}.`
+      ),
+      ...state.logs,
+    ],
+  };
+
+  return recalculateNetworkState(nextState);
+}
+
+export interface AlternateRouteOption {
+  label: string;
+  path: string[];
+  distanceKm: number;
+  isHealthy: boolean;
+}
+
+export function getAvailableRoutesForCircuit(
+  state: NetworkState,
+  circuitId: string
+): AlternateRouteOption[] {
+  const circuit = state.circuits.find((c) => c.id === circuitId);
+  if (!circuit) return [];
+
+  const candidates: { label: string; path: string[] }[] = [];
+
+  if (circuit.sourceSiteId === 'sp' && circuit.targetSiteId === 'rj') {
+    candidates.push(
+      { label: 'Transporte Norte (OPGW Vale 500kV)', path: ['sp', 'cps', 'sjc', 'rj'] },
+      { label: 'Transporte Sul (OPGW Anel Litoral)', path: ['sp', 'sts', 'rj'] },
+      { label: 'Transporte Transversal (SP → CPS → STS → RJ)', path: ['sp', 'cps', 'sts', 'rj'] }
+    );
+  } else if (circuit.sourceSiteId === 'cps' && circuit.targetSiteId === 'sjc') {
+    candidates.push(
+      { label: 'Transporte Direto Vale (CPS → SJC)', path: ['cps', 'sjc'] },
+      { label: 'Transporte Anel Sul (CPS → STS → RJ → SJC)', path: ['cps', 'sts', 'rj', 'sjc'] }
+    );
+  } else if (circuit.sourceSiteId === 'sts' && circuit.targetSiteId === 'cps') {
+    candidates.push(
+      { label: 'Transporte Transversal Direto (STS → CPS)', path: ['sts', 'cps'] },
+      { label: 'Transporte via SP-Centro (STS → SP → CPS)', path: ['sts', 'sp', 'cps'] }
+    );
+  }
+
+  return candidates.map((cand) => {
+    const routeLinks = getRouteLinks(cand.path, state.links);
+    const distanceKm = routeLinks.reduce((sum, l) => sum + l.distanceKm, 0);
+    const health = checkRouteHealth(cand.path, circuit, state.sites, state.links);
+    return {
+      ...cand,
+      distanceKm,
+      isHealthy: health.ok,
+    };
+  });
+}
+
+export function startManeuver(
+  state: NetworkState,
+  circuitId: string,
+  targetPath: string[],
+  targetTransportLabel: string
+): NetworkState {
+  const circuit = state.circuits.find((c) => c.id === circuitId);
+  if (!circuit) return state;
+
+  const health = checkRouteHealth(targetPath, circuit, state.sites, state.links);
+
+  const nextState: NetworkState = {
+    ...state,
+    activeManeuver: {
+      circuitId,
+      targetPath,
+      targetTransportLabel,
+      step: 1,
+      completed: false,
+      validationOk: health.ok,
+      validationMessage: health.ok
+        ? `Rota destino íntegra (${targetPath.join(' → ')}). OSNR e VLAN ${circuit.vlan} validados.`
+        : `Bloqueio na rota destino: ${health.reason}`,
+    },
+    logs: [
+      createLogEntry(
+        'info',
+        'MANOBRA',
+        `Iniciada manobra programada do circuito "${circuit.name}" para ${targetTransportLabel}.`
+      ),
+      ...state.logs,
+    ],
+  };
+
+  return nextState;
+}
+
+export function advanceManeuverStep(state: NetworkState): NetworkState {
+  const maneuver = state.activeManeuver;
+  if (!maneuver || maneuver.completed) return state;
+
+  const circuit = state.circuits.find((c) => c.id === maneuver.circuitId);
+  if (!circuit) return state;
+
+  if (maneuver.step === 1) {
+    if (!maneuver.validationOk) return state;
+    return {
+      ...state,
+      activeManeuver: { ...maneuver, step: 2 },
+      logs: [
+        createLogEntry(
+          'info',
+          'MANOBRA',
+          `[Etapa 2/4] Canal DWDM e VLAN ${circuit.vlan} pré-provisionados em paralelo (make-before-break).`
+        ),
+        ...state.logs,
+      ],
+    };
+  }
+
+  if (maneuver.step === 2) {
+    // Cutover: migrate active traffic to targetPath
+    const isReturningToOriginal =
+      JSON.stringify(maneuver.targetPath) === JSON.stringify(circuit.workingPath);
+
+    const updatedCircuits = state.circuits.map((c) =>
+      c.id === circuit.id
+        ? {
+            ...c,
+            maneuveredPath: isReturningToOriginal ? undefined : maneuver.targetPath,
+          }
+        : c
+    );
+
+    const withCutover = recalculateNetworkState({
+      ...state,
+      circuits: updatedCircuits,
+      activeManeuver: { ...maneuver, step: 3 },
+      logs: [
+        createLogEntry(
+          'success',
+          'MANOBRA',
+          `[Etapa 3/4] Cutover executado: "${circuit.name}" migrado para ${maneuver.targetTransportLabel} sem perda de pacotes.`
+        ),
+        ...state.logs,
+      ],
+    });
+    return withCutover;
+  }
+
+  if (maneuver.step === 3) {
+    return {
+      ...state,
+      activeManeuver: { ...maneuver, step: 4, completed: true },
+      logs: [
+        createLogEntry(
+          'success',
+          'MANOBRA',
+          `[Etapa 4/4] Manobra concluída! Transporte anterior liberado para manutenção.`
+        ),
+        ...state.logs,
+      ],
+    };
+  }
+
+  return state;
+}
+
+export function cancelManeuver(state: NetworkState): NetworkState {
+  if (!state.activeManeuver) return state;
+  return {
+    ...state,
+    activeManeuver: null,
+    logs: [
+      createLogEntry('info', 'MANOBRA', 'Painel de manobra fechado.'),
+      ...state.logs,
+    ],
+  };
+}

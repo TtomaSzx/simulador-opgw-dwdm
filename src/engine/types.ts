@@ -1,0 +1,113 @@
+export type LayerViewMode = 'all' | 'opgw' | 'dwdm' | 'circuits';
+
+export type LinkStatus = 'up' | 'degraded' | 'cut';
+
+export type ProtectionType = '1+1' | 'unprotected';
+
+export type ActivePathStatus = 'working' | 'protection' | 'maneuver' | 'down';
+
+export type SwitchPortMode = 'access' | 'trunk';
+
+export type PortStatus = 'up' | 'down';
+
+export interface SwitchPort {
+  id: string;
+  name: string;
+  speed: '1G' | '10G' | '100G';
+  mode: SwitchPortMode;
+  vlans: number[];
+  status: PortStatus;
+  connectedTo: string;
+  dwdmChannelId?: string;
+}
+
+export interface SiteNode {
+  id: string;
+  name: string;
+  shortCode: string;
+  role: string;
+  substationVoltage?: string;
+  x: number;
+  y: number;
+  opticalEquipment: string;
+  switchModel: string;
+  ports: SwitchPort[];
+}
+
+export interface OpgwLink {
+  id: string;
+  name: string;
+  transmissionLine: string;
+  from: string;
+  to: string;
+  distanceKm: number;
+  baseAttenuationDbPerKm: number;
+  extraAttenuationDb: number;
+  status: LinkStatus;
+  maxChannels: number;
+  /** Computed total attenuation in dB */
+  totalAttenuationDb?: number;
+  /** Computed OSNR estimate in dB */
+  estimatedOsnrDb?: number;
+}
+
+export interface DwdmChannel {
+  id: string;
+  channelNumber: number;
+  frequencyThz: number;
+  wavelengthNm: number;
+  rate: '10G' | '100G';
+  color: string;
+  txPowerDbm: number;
+  label: string;
+}
+
+export interface ManeuverSession {
+  circuitId: string;
+  targetPath: string[];
+  targetTransportLabel: string;
+  step: 1 | 2 | 3 | 4;
+  completed: boolean;
+  validationOk: boolean;
+  validationMessage: string;
+}
+
+export interface Circuit {
+  id: string;
+  name: string;
+  client: string;
+  bandwidth: '1G' | '10G' | '100G';
+  vlan: number;
+  dwdmChannelId: string;
+  sourceSiteId: string;
+  targetSiteId: string;
+  workingPath: string[];
+  protectionPath: string[];
+  protectionType: ProtectionType;
+  activePath: ActivePathStatus;
+  currentRoute: string[];
+  latencyMs: number;
+  switchoverTimeMs?: number;
+  downReason?: string;
+  /** Optional custom transport route after a completed maneuver */
+  maneuveredPath?: string[];
+}
+
+export type LogSeverity = 'info' | 'warning' | 'critical' | 'success';
+
+export interface NetworkLogEntry {
+  id: string;
+  timestamp: string;
+  severity: LogSeverity;
+  category: 'OPGW' | 'DWDM' | 'SWITCH' | 'PROTEÇÃO' | 'MANOBRA';
+  message: string;
+}
+
+export interface NetworkState {
+  sites: SiteNode[];
+  links: OpgwLink[];
+  channels: DwdmChannel[];
+  circuits: Circuit[];
+  logs: NetworkLogEntry[];
+  activeManeuver: ManeuverSession | null;
+}

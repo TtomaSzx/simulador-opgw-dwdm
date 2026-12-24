@@ -1,0 +1,37 @@
+:root {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Surface & Neutrals */
+  --bg-app: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f8fafc;
+  --bg-muted: #e2e8f0;
+
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  /* Semantic Telecom & Optical Accents */
+  --accent-primary: #0284c7;
+  --accent-primary-bg: #e0f2fe;
+  --accent-indigo: #4f46e5;
+  --accent-indigo-bg: #eef2ff;
+
+  --status-ok: #059669;
+  --status-ok-bg: #ecfdf5;
+  --status-warn: #d97706;
+  --status-warn-bg: #fffbeb;
+  --status-crit: #dc2626;
+  --status-crit-bg: #fef2f2;
+
+  /* Shadows & Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.07);
+}

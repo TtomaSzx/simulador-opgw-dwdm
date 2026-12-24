@@ -1,0 +1,396 @@
+import React from 'react';
+import type {
+  Circuit,
+  DwdmChannel,
+  LayerViewMode,
+  OpgwLink,
+  SiteNode,
+} from '../engine/types';
+import { findLinkBetween, routeUsesLink } from '../engine/networkSimulation';
+
+interface TopologyMapProps {
+  sites: SiteNode[];
+  links: OpgwLink[];
+  channels: DwdmChannel[];
+  circuits: Circuit[];
+  layerMode: LayerViewMode;
+  onChangeLayerMode: (mode: LayerViewMode) => void;
+  selectedSiteId: string;
+  selectedLinkId: string;
+  selectedCircuitId: string | null;
+  onSelectSite: (siteId: string) => void;
+  onSelectLink: (linkId: string) => void;
+  onSelectCircuit: (circuitId: string) => void;
+}
+
+export const TopologyMap: React.FC<TopologyMapProps> = ({
+  sites,
+  links,
+  channels,
+  circuits,
+  layerMode,
+  onChangeLayerMode,
+  selectedSiteId,
+  selectedLinkId,
+  selectedCircuitId,
+  onSelectSite,
+  onSelectLink,
+}) => {
+  const siteMap = new Map(sites.map((s) => [s.id, s]));
+  const channelMap = new Map(channels.map((c) => [c.id, c]));
+  const selectedCircuit = circuits.find((c) => c.id === selectedCircuitId) ?? null;
+
+  const getPathPoints = (route: string[]): string => {
+    return route
+      .map((id) => siteMap.get(id))
+      .filter((s): s is SiteNode => Boolean(s))
+      .map((s) => `${s.x},${s.y}`)
+      .join(' ');
+  };
+
+  return (
+    <section className="card" aria-label="Topologia da Rede Óptica">
+      <div className="card-header">
+        <h2 className="card-title">Mapa de Topologia: OPGW · DWDM · Switches</h2>
+        <div className="segmented-control" role="tablist" aria-label="Camada de visualização">
+          {(
+            [
+              { id: 'all', label: 'Visão Completa' },
+              { id: 'opgw', label: 'Física (OPGW)' },
+              { id: 'dwdm', label: 'Óptica (DWDM)' },
+              { id: 'circuits', label: 'Switches / Circuitos' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={layerMode === tab.id}
+              className={`segmented-btn ${layerMode === tab.id ? 'active' : ''}`}
+              onClick={() => onChangeLayerMode(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="topology-canvas-wrap">
+        <svg
+          viewBox="0 0 900 460"
+          className="topology-svg"
+          role="img"
+          aria-label="Diagrama interativo de enlaces OPGW, canais DWDM e subestações"
+        >
+          <defs>
+            <filter id="node-shadow" x="-15%" y="-15%" width="130%" height="130%">
+              <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#0f172a" floodOpacity="0.1" />
+            </filter>
+          </defs>
+
+          {/* 1. Camada Física: Enlaces OPGW */}
+          {links.map((link) => {
+            const from = siteMap.get(link.from);
+            const to = siteMap.get(link.to);
+            if (!from || !to) return null;
+
+            const isSelected = link.id === selectedLinkId;
+            const midX = (from.x + to.x) / 2;
+            const midY = (from.y + to.y) / 2;
+
+            // Active channels on this link
+            const activeChannelsOnLink = circuits
+              .filter((c) => c.activePath !== 'down' && routeUsesLink(c.currentRoute, link.id, links))
+              .map((c) => channelMap.get(c.dwdmChannelId))
+              .filter((ch): ch is DwdmChannel => Boolean(ch));
+
+            // Deduplicate channels
+            const uniqueChannels = Array.from(
+              new Map(activeChannelsOnLink.map((ch) => [ch.id, ch])).values()
+            );
+
+            const strokeColor =
+              link.status === 'cut'
+                ? '#dc2626'
+                : link.status === 'degraded'
+                  ? '#d97706'
+                  : layerMode === 'opgw' || isSelected
+                    ? '#059669'
+                    : '#94a3b8';
+
+            // Normal vector for parallel DWDM lambda strands
+            const dx = to.x - from.x;
+            const dy = to.y - from.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = -dy / len;
+            const ny = dx / len;
+
+            return (
+              <g
+                key={link.id}
+                onClick={() => onSelectLink(link.id)}
+                style={{ cursor: 'pointer' }}
+              >
+                {/* Hit area */}
+                <line
+                  x1={from.x}
+                  y1={from.y}
+                  x2={to.x}
+                  y2={to.y}
+                  stroke="transparent"
+                  strokeWidth={24}
+                />
+
+                {/* Outer OPGW cable */}
+                <line
+                  x1={from.x}
+                  y1={from.y}
+                  x2={to.x}
+                  y2={to.y}
+                  stroke={strokeColor}
+                  strokeWidth={isSelected ? 7 : 5}
+                  strokeDasharray={link.status === 'cut' ? '7 6' : undefined}
+                  strokeLinecap="round"
+                  opacity={layerMode === 'circuits' && !isSelected ? 0.35 : 0.9}
+                />
+
+                {/* DWDM Multiplexed Lambdas inside the OPGW */}
+                {(layerMode === 'dwdm' || layerMode === 'all') &&
+                  link.status !== 'cut' &&
+                  uniqueChannels.map((ch, idx) => {
+                    const offset = (idx - (uniqueChannels.length - 1) / 2) * 4.2;
+                    return (
+                      <line
+                        key={`${link.id}-${ch.id}`}
+                        x1={from.x + nx * offset}
+                        y1={from.y + ny * offset}
+                        x2={to.x + nx * offset}
+                        y2={to.y + ny * offset}
+                        stroke={ch.color}
+                        strokeWidth={layerMode === 'dwdm' ? 3 : 2}
+                        className="animated-traffic"
+                        opacity={0.95}
+                      />
+                    );
+                  })}
+
+                {/* Cut Indicator */}
+                {link.status === 'cut' && (
+                  <g transform={`translate(${midX}, ${midY})`}>
+                    <circle r="13" fill="#fef2f2" stroke="#dc2626" strokeWidth="2" />
+                    <path d="M-5,-5 L5,5 M5,-5 L-5,5" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round" />
+                  </g>
+                )}
+              </g>
+            );
+          })}
+
+          {/* 2. Camada Lógica: Circuito Selecionado (Rota Ativa + Proteção) */}
+          {selectedCircuit && (layerMode === 'circuits' || layerMode === 'all') && (
+            <g pointerEvents="none">
+              {/* Standby / Protection route */}
+              {selectedCircuit.protectionType === '1+1' &&
+                selectedCircuit.activePath !== 'protection' && (
+                  <polyline
+                    points={getPathPoints(selectedCircuit.protectionPath)}
+                    fill="none"
+                    stroke="#64748b"
+                    strokeWidth="3"
+                    className="animated-protection"
+                    opacity="0.55"
+                  />
+                )}
+
+              {/* Active traffic route */}
+              {selectedCircuit.activePath !== 'down' &&
+                selectedCircuit.currentRoute.length >= 2 && (
+                  <>
+                    <polyline
+                      points={getPathPoints(selectedCircuit.currentRoute)}
+                      fill="none"
+                      stroke={
+                        selectedCircuit.activePath === 'protection'
+                          ? '#d97706'
+                          : selectedCircuit.activePath === 'maneuver'
+                            ? '#4f46e5'
+                            : '#0284c7'
+                      }
+                      strokeWidth="6"
+                      opacity="0.22"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <polyline
+                      points={getPathPoints(selectedCircuit.currentRoute)}
+                      fill="none"
+                      stroke={
+                        selectedCircuit.activePath === 'protection'
+                          ? '#d97706'
+                          : selectedCircuit.activePath === 'maneuver'
+                            ? '#4f46e5'
+                            : '#0284c7'
+                      }
+                      strokeWidth="3.5"
+                      className="animated-traffic"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </>
+                )}
+            </g>
+          )}
+
+          {/* 2.5. Rótulos dos Enlaces OPGW (acima das linhas de tráfego) */}
+          {links.map((link) => {
+            const from = siteMap.get(link.from);
+            const to = siteMap.get(link.to);
+            if (!from || !to) return null;
+            const isSelected = link.id === selectedLinkId;
+            const midX = (from.x + to.x) / 2;
+            const midY = (from.y + to.y) / 2;
+            return (
+              <g
+                key={`label-${link.id}`}
+                transform={`translate(${midX}, ${midY + (link.status === 'cut' ? 22 : 0)})`}
+                onClick={() => onSelectLink(link.id)}
+                style={{ cursor: 'pointer' }}
+              >
+                <rect
+                  x="-46"
+                  y="-11"
+                  width="92"
+                  height="22"
+                  rx="6"
+                  fill={isSelected ? '#0f172a' : '#ffffff'}
+                  stroke={isSelected ? '#0f172a' : '#cbd5e1'}
+                  strokeWidth="1"
+                />
+                <text
+                  x="0"
+                  y="4"
+                  textAnchor="middle"
+                  fontSize="10"
+                  fontFamily="var(--font-mono)"
+                  fontWeight="600"
+                  fill={isSelected ? '#ffffff' : '#334155'}
+                >
+                  {link.distanceKm}km · {link.status === 'cut' ? 'LOS' : `${link.estimatedOsnrDb ?? 25}dB`}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* 3. Nós (Subestações / POPs com Switches e ROADM) */}
+          {sites.map((site) => {
+            const isSelected = site.id === selectedSiteId;
+            const hasDownPort = site.ports.some((p) => p.status === 'down');
+            const isEndpointOfSelected =
+              selectedCircuit &&
+              (selectedCircuit.sourceSiteId === site.id || selectedCircuit.targetSiteId === site.id);
+
+            return (
+              <g
+                key={site.id}
+                transform={`translate(${site.x}, ${site.y})`}
+                onClick={() => onSelectSite(site.id)}
+                style={{ cursor: 'pointer' }}
+              >
+                {isEndpointOfSelected && (
+                  <circle
+                    r="38"
+                    fill="none"
+                    stroke="#0284c7"
+                    strokeWidth="2"
+                    strokeDasharray="4 3"
+                  />
+                )}
+
+                <rect
+                  x="-32"
+                  y="-26"
+                  width="64"
+                  height="52"
+                  rx="12"
+                  fill={isSelected ? '#0f172a' : '#ffffff'}
+                  stroke={
+                    hasDownPort
+                      ? '#d97706'
+                      : isSelected
+                        ? '#0284c7'
+                        : '#cbd5e1'
+                  }
+                  strokeWidth={isSelected ? 2.5 : 1.5}
+                  filter="url(#node-shadow)"
+                />
+
+                <text
+                  x="0"
+                  y="-4"
+                  textAnchor="middle"
+                  fontSize="13"
+                  fontWeight="700"
+                  fontFamily="var(--font-mono)"
+                  fill={isSelected ? '#ffffff' : '#0f172a'}
+                >
+                  {site.shortCode}
+                </text>
+
+                <text
+                  x="0"
+                  y="12"
+                  textAnchor="middle"
+                  fontSize="9"
+                  fontWeight="600"
+                  fill={isSelected ? '#bae6fd' : '#64748b'}
+                >
+                  {site.substationVoltage ?? 'POP'}
+                </text>
+
+                {/* Site Name below */}
+                <text
+                  x="0"
+                  y="42"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="700"
+                  fill="#0f172a"
+                >
+                  {site.name}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      <div className="topology-legend">
+        <span className="legend-item">
+          <span className="legend-dot" style={{ background: '#059669' }} />
+          OPGW Íntegro
+        </span>
+        <span className="legend-item">
+          <span className="legend-dot" style={{ background: '#d97706' }} />
+          Atenuação / Proteção 1+1
+        </span>
+        <span className="legend-item">
+          <span className="legend-dot" style={{ background: '#dc2626' }} />
+          Fibra Rompida (LOS)
+        </span>
+        <span className="legend-item">
+          <span className="legend-dot" style={{ background: '#0284c7' }} />
+          Tráfego Ativo / λ DWDM
+        </span>
+        <span className="legend-item">
+          <span className="legend-dot" style={{ background: '#4f46e5' }} />
+          Manobra Ativa
+        </span>
+        <span style={{ marginLeft: 'auto', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+          Clique em qualquer enlace OPGW ou subestação para inspecionar e simular falhas.
+        </span>
+      </div>
+    </section>
+  );
+};
+
+// Keep unused import check clean if findLinkBetween isn't needed directly here
+export { findLinkBetween };
