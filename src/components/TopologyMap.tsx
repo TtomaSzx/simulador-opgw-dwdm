@@ -6,7 +6,7 @@ import type {
   OpgwLink,
   SiteNode,
 } from '../engine/types';
-import { findLinkBetween, routeUsesLink } from '../engine/networkSimulation';
+import { routeUsesLink } from '../engine/networkSimulation';
 
 interface TopologyMapProps {
   sites: SiteNode[];
@@ -77,7 +77,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
 
       <div className="topology-canvas-wrap">
         <svg
-          viewBox="0 0 900 460"
+          viewBox="0 0 900 420"
           className="topology-svg"
           role="img"
           aria-label="Diagrama interativo de enlaces OPGW, canais DWDM e subestações"
@@ -261,9 +261,9 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   width="92"
                   height="22"
                   rx="6"
-                  fill={isSelected ? 'var(--text-primary)' : 'var(--bg-surface)'}
-                  stroke={isSelected ? 'var(--text-primary)' : 'var(--border-strong)'}
-                  strokeWidth="1"
+                  fill={isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
+                  stroke={isSelected ? 'var(--node-selected-stroke)' : 'var(--border-strong)'}
+                  strokeWidth={isSelected ? 1.5 : 1}
                 />
                 <text
                   x="0"
@@ -272,7 +272,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontSize="10"
                   fontFamily="var(--font-mono)"
                   fontWeight="600"
-                  fill={isSelected ? 'var(--bg-surface)' : 'var(--text-secondary)'}
+                  fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-secondary)'}
                 >
                   {link.distanceKm}km · {link.status === 'cut' ? 'LOS' : `${link.estimatedOsnrDb ?? 25}dB`}
                 </text>
@@ -314,12 +314,12 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   width="68"
                   height="54"
                   rx="12"
-                  fill={isSelected ? 'var(--text-primary)' : 'var(--bg-surface)'}
+                  fill={isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
                   stroke={
                     hasDownPort
                       ? 'var(--status-warn)'
                       : isSelected
-                        ? 'var(--accent-primary)'
+                        ? 'var(--node-selected-stroke)'
                         : 'var(--border-strong)'
                   }
                   strokeWidth={isSelected ? 2.5 : 1.5}
@@ -333,7 +333,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontSize="13"
                   fontWeight="700"
                   fontFamily="var(--font-mono)"
-                  fill={isSelected ? 'var(--bg-surface)' : 'var(--text-primary)'}
+                  fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-primary)'}
                 >
                   {site.shortCode}
                 </text>
@@ -344,7 +344,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   textAnchor="middle"
                   fontSize="8.5"
                   fontWeight="600"
-                  fill={isSelected ? 'var(--accent-primary)' : 'var(--text-muted)'}
+                  fill={isSelected ? 'var(--node-selected-sub)' : 'var(--text-muted)'}
                 >
                   {site.olt ? 'OLT · L3' : site.router ? 'PE L3' : site.substationVoltage ?? 'POP'}
                 </text>
@@ -352,7 +352,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 {/* Site Name below */}
                 <text
                   x="0"
-                  y="43"
+                  y={isEndpointOfSelected ? '54' : '43'}
                   textAnchor="middle"
                   fontSize="12"
                   fontWeight="700"
@@ -394,6 +394,3 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
     </section>
   );
 };
-
-// Keep unused import check clean if findLinkBetween isn't needed directly here
-export { findLinkBetween };

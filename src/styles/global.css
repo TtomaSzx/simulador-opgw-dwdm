@@ -161,7 +161,9 @@ button {
   color: #ffffff;
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-primary:focus-visible:not(:disabled) {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
   filter: brightness(0.92);
@@ -281,8 +283,8 @@ button {
 .topology-svg {
   width: 100%;
   height: auto;
-  min-height: 410px;
-  max-height: 490px;
+  min-height: 300px;
+  max-height: 350px;
   display: block;
   user-select: none;
 }
@@ -567,15 +569,15 @@ button {
 
 /* Didactic Presentation Banner */
 .didactic-banner {
-  margin: 12px 20px 0;
-  padding: 14px 18px;
+  margin: 10px 20px 0;
+  padding: 10px 16px;
   background: var(--bg-surface);
   border: 1px solid var(--accent-primary-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .didactic-chapters {

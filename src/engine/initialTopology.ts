@@ -411,7 +411,7 @@ export const INITIAL_SITES: SiteNode[] = [
     role: 'Subestação Litoral & Porto',
     substationVoltage: '230 kV',
     x: 440,
-    y: 380,
+    y: 350,
     opticalEquipment: 'OADM DWDM / EDFA Litoral',
     switchModel: 'Switch Agregação Litoral',
     ports: [

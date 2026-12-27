@@ -8,7 +8,7 @@ export interface DidacticChapter {
   highlightActionLabel?: string;
 }
 
-export const DIDACTIC_CHAPTERS: DidacticChapter[] = [
+const DIDACTIC_CHAPTERS: DidacticChapter[] = [
   {
     id: 1,
     title: '1. O que é OPGW?',
