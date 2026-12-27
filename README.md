@@ -2,6 +2,9 @@
 
 Aplicação web interativa desenvolvida para demonstrar de forma visual e prática — tanto para equipes técnicas quanto para outras áreas — como funcionam redes de transporte óptico, acesso FTTH e roteamento IP/MPLS na realidade.
 
+- **Acesso Online (GitHub Pages):** https://ttomaszx.github.io/simulador-opgw-dwdm/
+- **Repositório GitHub:** https://github.com/TtomaSzx/simulador-opgw-dwdm
+
 ## Preview Visual do Projeto
 
 ### Modo Noturno (NOC) — OLTs GPON/XGS-PON & Roteadores L3/BGP
