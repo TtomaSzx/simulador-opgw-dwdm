@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" fill="none">
+  <defs>
+    <style>
+      .title { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-weight: 700; fill: #f1f5f9; }
+      .sub { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-weight: 500; fill: #94a3b8; }
+      .label { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-weight: 600; fill: #e2e8f0; }
+      .body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-weight: 400; fill: #cbd5e1; }
+      .mono { font-family: "JetBrains Mono", Menlo, Consolas, monospace; font-weight: 600; }
+    </style>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1 L8 5 L0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1 L8 5 L0 9 z" fill="#34d399"/>
+    </marker>
+  </defs>
+
+  <g id="background">
+    <rect width="1200" height="720" rx="16" fill="#0b1120"/>
+    <rect x="1" y="1" width="1198" height="718" rx="15" stroke="#1e293b" stroke-width="2"/>
+  </g>
+
+  <g id="header">
+    <rect x="40" y="32" width="1120" height="76" rx="12" fill="#111827" stroke="#1e293b"/>
+    <rect x="60" y="50" width="40" height="40" rx="10" fill="#0c4a6e"/>
+    <circle cx="80" cy="70" r="8" stroke="#38bdf8" stroke-width="2.5"/>
+    <text x="116" y="66" class="title" font-size="22">Arquitetura em Camadas — OPGW, DWDM, Switches, OLT &amp; L3</text>
+    <text x="116" y="88" class="sub" font-size="13">Visão ponta a ponta de como o dado do cliente atravessa da borda de acesso até o transporte óptico em torres</text>
+    <rect x="970" y="54" width="166" height="32" rx="16" fill="#1e293b" stroke="#334155"/>
+    <text x="1053" y="74" text-anchor="middle" class="mono" font-size="11" fill="#38bdf8">FIGMA FRAME 01 / 04</text>
+  </g>
+
+  <g id="layer-5-routers">
+    <rect x="40" y="132" width="1120" height="92" rx="12" fill="#111827" stroke="#38bdf8" stroke-opacity="0.5"/>
+    <rect x="60" y="152" width="170" height="52" rx="8" fill="#0c4a6e"/>
+    <text x="145" y="174" text-anchor="middle" class="mono" font-size="12" fill="#7dd3fc">CAMADA 5 · IP / MPLS</text>
+    <text x="145" y="193" text-anchor="middle" class="title" font-size="14">Roteadores PE L3</text>
+
+    <rect x="260" y="148" width="265" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="278" y="172" class="label" font-size="13">NE40E Core (SP-Centro / RJ)</text>
+    <text x="278" y="193" class="mono" font-size="11" fill="#38bdf8">AS 65100 · Eth-Trunk1.205 / .510</text>
+
+    <rect x="548" y="148" width="265" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="566" y="172" class="label" font-size="13">Roteamento Dinâmico</text>
+    <text x="566" y="193" class="mono" font-size="11" fill="#34d399">OSPF Cost (5–20) · iBGP MPLS VPN</text>
+
+    <rect x="836" y="148" width="300" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="854" y="172" class="label" font-size="13">VRFs &amp; Concentração BNG</text>
+    <text x="854" y="193" class="mono" font-size="11" fill="#cbd5e1">VRF CORP-MPLS · DEFAULT · PPPoE</text>
+  </g>
+
+  <g id="connectors-5-4">
+    <line x1="392" y1="224" x2="392" y2="246" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow-cyan)" marker-start="url(#arrow-cyan)"/>
+    <line x1="680" y1="224" x2="680" y2="246" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow-cyan)" marker-start="url(#arrow-cyan)"/>
+    <line x1="986" y1="224" x2="986" y2="246" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow-cyan)" marker-start="url(#arrow-cyan)"/>
+  </g>
+
+  <g id="layer-4-olt">
+    <rect x="40" y="246" width="1120" height="92" rx="12" fill="#111827" stroke="#0d9488" stroke-opacity="0.6"/>
+    <rect x="60" y="266" width="170" height="52" rx="8" fill="#134e4a"/>
+    <text x="145" y="288" text-anchor="middle" class="mono" font-size="12" fill="#5eead4">CAMADA 4 · ACESSO</text>
+    <text x="145" y="307" text-anchor="middle" class="title" font-size="14">OLTs GPON / XGS-PON</text>
+
+    <rect x="260" y="262" width="265" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="278" y="286" class="label" font-size="13">Huawei MA5800-X7 / X15 &amp; ZTE C600</text>
+    <text x="278" y="307" class="mono" font-size="11" fill="#5eead4">SP-Centro · Campinas · Rio</text>
+
+    <rect x="548" y="262" width="265" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="566" y="286" class="label" font-size="13">Splitters Ópticos Passivos</text>
+    <text x="566" y="307" class="mono" font-size="11" fill="#fbbf24">1:16 (-17.8 dBm) · 1:32 · 1:64</text>
+
+    <rect x="836" y="262" width="300" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="854" y="286" class="label" font-size="13">Terminação de Clientes (ONUs)</text>
+    <text x="854" y="307" class="mono" font-size="11" fill="#cbd5e1">VLAN 510 (FTTH) · VLAN 205 · 410</text>
+  </g>
+
+  <g id="connectors-4-3">
+    <line x1="392" y1="338" x2="392" y2="360" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow-cyan)" marker-start="url(#arrow-cyan)"/>
+    <line x1="680" y1="338" x2="680" y2="360" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow-cyan)" marker-start="url(#arrow-cyan)"/>
+    <line x1="986" y1="338" x2="986" y2="360" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow-cyan)" marker-start="url(#arrow-cyan)"/>
+  </g>
+
+  <g id="layer-3-switches">
+    <rect x="40" y="360" width="1120" height="92" rx="12" fill="#111827" stroke="#6366f1" stroke-opacity="0.6"/>
+    <rect x="60" y="380" width="170" height="52" rx="8" fill="#312e81"/>
+    <text x="145" y="402" text-anchor="middle" class="mono" font-size="12" fill="#c7d2fe">CAMADA 3 · L2 / VLAN</text>
+    <text x="145" y="421" text-anchor="middle" class="title" font-size="14">Switches de Transporte</text>
+
+    <rect x="260" y="376" width="265" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="278" y="400" class="label" font-size="13">Portas Access &amp; Trunk (1G–100G)</text>
+    <text x="278" y="421" class="mono" font-size="11" fill="#a5b4fc">1/1/1 Access · 1/1/3–1/1/4 Trunk</text>
+
+    <rect x="548" y="376" width="265" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="566" y="400" class="label" font-size="13">Circuitos / VLANs de Serviço</text>
+    <text x="566" y="421" class="mono" font-size="11" fill="#e2e8f0">102 · 205 · 301 · 410 · 510</text>
+
+    <rect x="836" y="376" width="300" height="60" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="854" y="400" class="label" font-size="13">Validação Lógica Ponta a Ponta</text>
+    <text x="854" y="421" class="body" font-size="12">Remoção de VLAN derruba o serviço</text>
+  </g>
+
+  <g id="connectors-3-2">
+    <line x1="392" y1="452" x2="392" y2="474" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)" marker-start="url(#arrow-emerald)"/>
+    <line x1="680" y1="452" x2="680" y2="474" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)" marker-start="url(#arrow-emerald)"/>
+    <line x1="986" y1="452" x2="986" y2="474" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-emerald)" marker-start="url(#arrow-emerald)"/>
+  </g>
+
+  <g id="layer-2-dwdm">
+    <rect x="40" y="474" width="1120" height="92" rx="12" fill="#111827" stroke="#d97706" stroke-opacity="0.6"/>
+    <rect x="60" y="494" width="170" height="52" rx="8" fill="#78350f"/>
+    <text x="145" y="516" text-anchor="middle" class="mono" font-size="12" fill="#fde68a">CAMADA 2 · ÓPTICA</text>
+    <text x="145" y="535" text-anchor="middle" class="title" font-size="14">DWDM / ROADM / MUX</text>
+
+    <rect x="260" y="490" width="205" height="60" rx="8" fill="#0c4a6e" stroke="#0284c7"/>
+    <text x="276" y="514" class="mono" font-size="12" fill="#7dd3fc">λ1 · CH 21 (100G)</text>
+    <text x="276" y="535" class="sub" font-size="11" fill="#e0f2fe">193.1 THz · 1552.52 nm</text>
+
+    <rect x="480" y="490" width="205" height="60" rx="8" fill="#134e4a" stroke="#0d9488"/>
+    <text x="496" y="514" class="mono" font-size="12" fill="#5eead4">λ2 · CH 23 (10G)</text>
+    <text x="496" y="535" class="sub" font-size="11" fill="#ccfbf1">193.3 THz · 1550.92 nm</text>
+
+    <rect x="700" y="490" width="205" height="60" rx="8" fill="#78350f" stroke="#d97706"/>
+    <text x="716" y="514" class="mono" font-size="12" fill="#fcd34d">λ3 · CH 25 (10G)</text>
+    <text x="716" y="535" class="sub" font-size="11" fill="#fef3c7">193.5 THz · 1549.32 nm</text>
+
+    <rect x="920" y="490" width="216" height="60" rx="8" fill="#312e81" stroke="#4f46e5"/>
+    <text x="936" y="514" class="mono" font-size="12" fill="#c7d2fe">λ4 · CH 27 (100G)</text>
+    <text x="936" y="535" class="sub" font-size="11" fill="#e0e7ff">193.7 THz · 1547.72 nm</text>
+  </g>
+
+  <g id="connectors-2-1">
+    <line x1="600" y1="566" x2="600" y2="588" stroke="#34d399" stroke-width="2.5" marker-end="url(#arrow-emerald)" marker-start="url(#arrow-emerald)"/>
+  </g>
+
+  <g id="layer-1-opgw">
+    <rect x="40" y="588" width="1120" height="92" rx="12" fill="#111827" stroke="#059669" stroke-opacity="0.7"/>
+    <rect x="60" y="608" width="170" height="52" rx="8" fill="#064e3b"/>
+    <text x="145" y="630" text-anchor="middle" class="mono" font-size="12" fill="#6ee7b7">CAMADA 1 · FÍSICA</text>
+    <text x="145" y="649" text-anchor="middle" class="title" font-size="14">Cabos OPGW (Torres)</text>
+
+    <rect x="260" y="604" width="876" height="60" rx="8" fill="#1e293b" stroke="#059669" stroke-opacity="0.5"/>
+    <text x="282" y="628" class="label" font-size="13">6 Enlaces em Linhas de Transmissão 230 kV – 500 kV (Anel &amp; Malha Óptica)</text>
+    <text x="282" y="649" class="mono" font-size="11" fill="#6ee7b7">SPC ↔ CPS (95km) · CPS ↔ SJC (140km) · SJC ↔ RJO (195km) · SPC ↔ STS (78km) · STS ↔ RJO (340km) · CPS ↔ STS (165km)</text>
+  </g>
+</svg>
