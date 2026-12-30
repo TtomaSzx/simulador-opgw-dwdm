@@ -414,6 +414,48 @@ export interface AlternateRouteOption {
   isHealthy: boolean;
 }
 
+function discoverSimplePaths(
+  sourceId: string,
+  targetId: string,
+  links: OpgwLink[],
+  maxPaths = 4
+): string[][] {
+  const adj = new Map<string, string[]>();
+  for (const link of links) {
+    if (!adj.has(link.from)) adj.set(link.from, []);
+    if (!adj.has(link.to)) adj.set(link.to, []);
+    adj.get(link.from)!.push(link.to);
+    adj.get(link.to)!.push(link.from);
+  }
+
+  const found: string[][] = [];
+  const dfs = (node: string, path: string[], visited: Set<string>) => {
+    if (path.length > 5) return;
+    if (node === targetId) {
+      found.push([...path]);
+      return;
+    }
+    const neighbors = adj.get(node) ?? [];
+    for (const next of neighbors) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      path.push(next);
+      dfs(next, path, visited);
+      path.pop();
+      visited.delete(next);
+    }
+  };
+
+  dfs(sourceId, [sourceId], new Set([sourceId]));
+  found.sort((a, b) => {
+    const distA = getRouteLinks(a, links).reduce((s, l) => s + l.distanceKm, 0);
+    const distB = getRouteLinks(b, links).reduce((s, l) => s + l.distanceKm, 0);
+    return distA - distB;
+  });
+
+  return found.slice(0, maxPaths);
+}
+
 export function getAvailableRoutesForCircuit(
   state: NetworkState,
   circuitId: string
@@ -422,23 +464,32 @@ export function getAvailableRoutesForCircuit(
   if (!circuit) return [];
 
   const candidates: { label: string; path: string[] }[] = [];
+  const seenKeys = new Set<string>();
+  const pushCandidate = (label: string, path: string[]) => {
+    const key = path.join('->');
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    candidates.push({ label, path });
+  };
 
   if (circuit.sourceSiteId === 'sp' && circuit.targetSiteId === 'rj') {
-    candidates.push(
-      { label: 'Transporte Norte (OPGW Vale 500kV)', path: ['sp', 'cps', 'sjc', 'rj'] },
-      { label: 'Transporte Sul (OPGW Anel Litoral)', path: ['sp', 'sts', 'rj'] },
-      { label: 'Transporte Transversal (SP → CPS → STS → RJ)', path: ['sp', 'cps', 'sts', 'rj'] }
-    );
+    pushCandidate('Transporte Norte (OPGW Vale 500kV)', ['sp', 'cps', 'sjc', 'rj']);
+    pushCandidate('Transporte Sul (OPGW Anel Litoral)', ['sp', 'sts', 'rj']);
+    pushCandidate('Transporte Transversal (SP → CPS → STS → RJ)', ['sp', 'cps', 'sts', 'rj']);
   } else if (circuit.sourceSiteId === 'cps' && circuit.targetSiteId === 'sjc') {
-    candidates.push(
-      { label: 'Transporte Direto Vale (CPS → SJC)', path: ['cps', 'sjc'] },
-      { label: 'Transporte Anel Sul (CPS → STS → RJ → SJC)', path: ['cps', 'sts', 'rj', 'sjc'] }
-    );
+    pushCandidate('Transporte Direto Vale (CPS → SJC)', ['cps', 'sjc']);
+    pushCandidate('Transporte Anel Sul (CPS → STS → RJ → SJC)', ['cps', 'sts', 'rj', 'sjc']);
   } else if (circuit.sourceSiteId === 'sts' && circuit.targetSiteId === 'cps') {
-    candidates.push(
-      { label: 'Transporte Transversal Direto (STS → CPS)', path: ['sts', 'cps'] },
-      { label: 'Transporte via SP-Centro (STS → SP → CPS)', path: ['sts', 'sp', 'cps'] }
-    );
+    pushCandidate('Transporte Transversal Direto (STS → CPS)', ['sts', 'cps']);
+    pushCandidate('Transporte via SP-Centro (STS → SP → CPS)', ['sts', 'sp', 'cps']);
+  }
+
+  // Also include dynamically discovered paths (for custom circuits or newly added OPGW links)
+  const discovered = discoverSimplePaths(circuit.sourceSiteId, circuit.targetSiteId, state.links);
+  const siteMap = new Map(state.sites.map((s) => [s.id, s]));
+  for (const path of discovered) {
+    const readable = path.map((id) => siteMap.get(id)?.shortCode ?? id.toUpperCase()).join(' → ');
+    pushCandidate(`Rota OPGW (${readable})`, path);
   }
 
   return candidates.map((cand) => {
@@ -741,6 +792,109 @@ export function toggleRouterInterfaceStatus(
   return recalculateNetworkState(nextState);
 }
 
+export function bandwidthToGbps(bandwidth: '1G' | '10G' | '100G'): number {
+  if (bandwidth === '1G') return 1;
+  if (bandwidth === '10G') return 10;
+  return 100;
+}
+
+export interface ChannelLinkUsage {
+  usedGbps: number;
+  capacityGbps: number;
+  utilizationPct: number;
+  overloaded: boolean;
+  circuits: Circuit[];
+}
+
+export function getChannelUsageOnLink(
+  state: NetworkState,
+  linkId: string,
+  channelId: string
+): ChannelLinkUsage {
+  const channel = state.channels.find((c) => c.id === channelId);
+  const capacityGbps = channel ? bandwidthToGbps(channel.rate) : 10;
+  const circuits = state.circuits.filter(
+    (c) =>
+      c.dwdmChannelId === channelId &&
+      c.activePath !== 'down' &&
+      routeUsesLink(c.currentRoute, linkId, state.links)
+  );
+  const usedGbps = circuits.reduce((sum, c) => sum + bandwidthToGbps(c.bandwidth), 0);
+  const utilizationPct = capacityGbps > 0 ? Math.round((usedGbps / capacityGbps) * 100) : 0;
+
+  return {
+    usedGbps,
+    capacityGbps,
+    utilizationPct,
+    overloaded: usedGbps > capacityGbps,
+    circuits,
+  };
+}
+
+export function findLowestCostPath(
+  sourceId: string,
+  targetId: string,
+  links: OpgwLink[],
+  options?: { excludedLinkIds?: Set<string>; linkExtraCost?: Map<string, number> }
+): string[] | null {
+  const dist = new Map<string, number>();
+  const prev = new Map<string, string | null>();
+  const unvisited = new Set<string>();
+
+  for (const link of links) {
+    if (link.status === 'cut') continue;
+    if (options?.excludedLinkIds?.has(link.id)) continue;
+    unvisited.add(link.from);
+    unvisited.add(link.to);
+    if (!dist.has(link.from)) dist.set(link.from, Infinity);
+    if (!dist.has(link.to)) dist.set(link.to, Infinity);
+  }
+
+  if (!unvisited.has(sourceId) || !unvisited.has(targetId)) return null;
+  dist.set(sourceId, 0);
+
+  while (unvisited.size > 0) {
+    let current: string | null = null;
+    let best = Infinity;
+    for (const node of unvisited) {
+      const d = dist.get(node) ?? Infinity;
+      if (d < best) {
+        best = d;
+        current = node;
+      }
+    }
+    if (current === null || best === Infinity) break;
+    if (current === targetId) break;
+    unvisited.delete(current);
+
+    for (const link of links) {
+      if (link.status === 'cut') continue;
+      if (options?.excludedLinkIds?.has(link.id)) continue;
+      const neighbor =
+        link.from === current ? link.to : link.to === current ? link.from : null;
+      if (!neighbor || !unvisited.has(neighbor)) continue;
+
+      const penalty = options?.linkExtraCost?.get(link.id) ?? 0;
+      const weight = link.distanceKm + penalty;
+      const alt = best + weight;
+      if (alt < (dist.get(neighbor) ?? Infinity)) {
+        dist.set(neighbor, alt);
+        prev.set(neighbor, current);
+      }
+    }
+  }
+
+  if ((dist.get(targetId) ?? Infinity) === Infinity) return null;
+
+  const path: string[] = [];
+  let step: string | null = targetId;
+  while (step !== null) {
+    path.unshift(step);
+    step = prev.get(step) ?? null;
+  }
+  return path[0] === sourceId ? path : null;
+}
+
 export function adjustRouterOspfCost(
   state: NetworkState,
   siteId: string,
@@ -752,29 +906,232 @@ export function adjustRouterOspfCost(
   if (!site || !site.router || !iface) return state;
 
   const nextCost = Math.max(1, Math.min(1000, iface.ospfCost + delta));
-  return {
-    ...state,
-    sites: state.sites.map((s) =>
-      s.id === siteId && s.router
-        ? {
-            ...s,
-            router: {
-              ...s.router,
-              interfaces: s.router.interfaces.map((i) =>
-                i.id === ifaceId ? { ...i, ospfCost: nextCost } : i
-              ),
-            },
-          }
-        : s
+  const updatedSites = state.sites.map((s) =>
+    s.id === siteId && s.router
+      ? {
+          ...s,
+          router: {
+            ...s.router,
+            interfaces: s.router.interfaces.map((i) =>
+              i.id === ifaceId ? { ...i, ospfCost: nextCost } : i
+            ),
+          },
+        }
+      : s
+  );
+
+  // Recalculate dynamic OSPF path for circuits matching this interface's VLAN
+  const newLogs = [
+    createLogEntry(
+      'info',
+      'ROTEADOR',
+      `${site.name} · ${iface.name}: métrica OSPF ajustada para custo ${nextCost}.`
     ),
+    ...state.logs,
+  ];
+
+  const updatedCircuits = state.circuits.map((circuit) => {
+    if (circuit.vlan !== iface.vlan) return circuit;
+    // Build dynamic link penalty derived from OSPF cost difference relative to baseline 10
+    const linkExtraCost = new Map<string, number>();
+    for (const link of state.links) {
+      if (link.from === siteId || link.to === siteId) {
+        // Apply higher penalty along the primary egress path when cost rises above 20
+        const onPrimary = routeUsesLink(circuit.workingPath, link.id, state.links);
+        if (onPrimary && nextCost > 20) {
+          linkExtraCost.set(link.id, (nextCost - 20) * 15);
+        }
+      }
+    }
+
+    const bestPath = findLowestCostPath(
+      circuit.sourceSiteId,
+      circuit.targetSiteId,
+      state.links,
+      { linkExtraCost }
+    );
+    if (!bestPath) return circuit;
+
+    const changed = JSON.stringify(bestPath) !== JSON.stringify(circuit.currentRoute);
+    const matchesWorking = JSON.stringify(bestPath) === JSON.stringify(circuit.workingPath);
+
+    if (changed) {
+      newLogs.unshift(
+        createLogEntry(
+          'warning',
+          'ROTEADOR',
+          `OSPF convergiu "${circuit.name}" para nova rota de menor custo: ${bestPath.join(' → ').toUpperCase()}.`
+        )
+      );
+      return {
+        ...circuit,
+        maneuveredPath: matchesWorking ? undefined : bestPath,
+      };
+    }
+
+    return circuit;
+  });
+
+  return recalculateNetworkState({
+    ...state,
+    sites: updatedSites,
+    circuits: updatedCircuits,
+    logs: newLogs,
+  });
+}
+
+export interface AddOpgwLinkInput {
+  from: string;
+  to: string;
+  transmissionLine: string;
+  distanceKm: number;
+}
+
+export function addOpgwLink(
+  state: NetworkState,
+  input: AddOpgwLinkInput
+): { state: NetworkState; error?: string } {
+  if (!input.from || !input.to || input.from === input.to) {
+    return { state, error: 'Selecione duas subestações diferentes.' };
+  }
+  if (findLinkBetween(state.links, input.from, input.to)) {
+    return { state, error: 'Já existe um enlace OPGW entre esses dois sites.' };
+  }
+  const distanceKm = Math.max(5, Math.min(800, Math.round(input.distanceKm || 60)));
+  const siteA = state.sites.find((s) => s.id === input.from);
+  const siteB = state.sites.find((s) => s.id === input.to);
+  if (!siteA || !siteB) {
+    return { state, error: 'Site de origem ou destino inválido.' };
+  }
+
+  const nextIdx = String(state.links.length + 1).padStart(2, '0');
+  const newLink: OpgwLink = {
+    id: `opgw-${input.from}-${input.to}-${Date.now().toString(36).slice(-3)}`,
+    name: `OPGW-${nextIdx} · ${siteA.shortCode} ↔ ${siteB.shortCode}`,
+    transmissionLine: input.transmissionLine.trim() || `LT 230kV ${siteA.shortCode}-${siteB.shortCode}`,
+    from: input.from,
+    to: input.to,
+    distanceKm,
+    baseAttenuationDbPerKm: 0.21,
+    extraAttenuationDb: 0,
+    status: 'up',
+    maxChannels: 40,
+  };
+
+  const nextState = recalculateNetworkState({
+    ...state,
+    links: [...state.links, newLink],
     logs: [
       createLogEntry(
-        'info',
-        'ROTEADOR',
-        `${site.name} · ${iface.name}: métrica OSPF ajustada para custo ${nextCost}.`
+        'success',
+        'OPGW',
+        `Novo enlace criado: ${newLink.name} (${newLink.transmissionLine}, ${distanceKm} km).`
       ),
       ...state.logs,
     ],
+  });
+
+  return { state: nextState };
+}
+
+export interface AddCircuitInput {
+  name: string;
+  client: string;
+  sourceSiteId: string;
+  targetSiteId: string;
+  bandwidth: '1G' | '10G' | '100G';
+  vlan: number;
+  dwdmChannelId: string;
+  protectionType: '1+1' | 'unprotected';
+}
+
+export function addCircuit(
+  state: NetworkState,
+  input: AddCircuitInput
+): { state: NetworkState; error?: string } {
+  if (!input.sourceSiteId || !input.targetSiteId || input.sourceSiteId === input.targetSiteId) {
+    return { state, error: 'Origem e destino devem ser diferentes.' };
+  }
+  const vlan = Math.round(input.vlan);
+  if (!Number.isFinite(vlan) || vlan < 1 || vlan > 4094) {
+    return { state, error: 'VLAN deve estar entre 1 e 4094.' };
+  }
+
+  const workingPath = findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links);
+  if (!workingPath) {
+    return { state, error: 'Não há caminho OPGW disponível entre origem e destino.' };
+  }
+
+  // Try to compute a link-disjoint protection path
+  const firstHopLinks = getRouteLinks(workingPath, state.links).map((l) => l.id);
+  const protectionPath =
+    findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
+      excludedLinkIds: new Set(firstHopLinks),
+    }) ??
+    findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
+      excludedLinkIds: firstHopLinks.length > 0 ? new Set([firstHopLinks[0]]) : undefined,
+    }) ??
+    workingPath;
+
+  const channel = state.channels.find((c) => c.id === input.dwdmChannelId);
+  const requestedGbps = bandwidthToGbps(input.bandwidth);
+  const routeLinks = getRouteLinks(workingPath, state.links);
+  const overloadedLink = routeLinks.find((link) => {
+    const usage = getChannelUsageOnLink(state, link.id, input.dwdmChannelId);
+    return usage.usedGbps + requestedGbps > usage.capacityGbps;
+  });
+
+  // Automatically provision the circuit VLAN on ingress & egress switch access + DWDM trunk ports
+  const updatedSites = state.sites.map((site) => {
+    if (site.id !== input.sourceSiteId && site.id !== input.targetSiteId) return site;
+    return {
+      ...site,
+      ports: site.ports.map((port, idx) => {
+        const shouldTag = Boolean(port.dwdmChannelId) || idx === 0;
+        if (!shouldTag || port.vlans.includes(vlan)) return port;
+        return {
+          ...port,
+          vlans: [...port.vlans, vlan].sort((a, b) => a - b),
+        };
+      }),
+    };
+  });
+
+  const newCircuit: Circuit = {
+    id: `cir-custom-${Date.now().toString(36)}`,
+    name: input.name.trim() || `Circuito ${input.sourceSiteId.toUpperCase()} ↔ ${input.targetSiteId.toUpperCase()}`,
+    client: input.client.trim() || 'Cliente Customizado',
+    bandwidth: input.bandwidth,
+    vlan,
+    dwdmChannelId: input.dwdmChannelId,
+    sourceSiteId: input.sourceSiteId,
+    targetSiteId: input.targetSiteId,
+    workingPath,
+    protectionPath,
+    protectionType: input.protectionType,
+    activePath: 'working',
+    currentRoute: workingPath,
+    latencyMs: calculateRouteLatencyMs(workingPath, state.links),
   };
+
+  const capacityNote = overloadedLink
+    ? ` Alerta DWDM: canal ${channel?.channelNumber ?? ''} em ${overloadedLink.name} ultrapassou a taxa nominal (${channel?.rate ?? ''}).`
+    : '';
+
+  const nextState = recalculateNetworkState({
+    ...state,
+    sites: updatedSites,
+    circuits: [...state.circuits, newCircuit],
+    logs: [
+      createLogEntry(
+        overloadedLink ? 'warning' : 'success',
+        'DWDM',
+        `Novo circuito provisionado: "${newCircuit.name}" (VLAN ${vlan}, ${input.bandwidth}, ${workingPath.join(' → ').toUpperCase()}).${capacityNote}`
+      ),
+      ...state.logs,
+    ],
+  });
+
+  return { state: nextState };
 }
 

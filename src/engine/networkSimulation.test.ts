@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialNetworkState } from './initialTopology';
 import {
+  addCircuit,
+  addOpgwLink,
+  adjustRouterOspfCost,
   advanceManeuverStep,
   checkRouteHealth,
   cycleOltSplitter,
   getAvailableRoutesForCircuit,
+  getChannelUsageOnLink,
   recalculateNetworkState,
   setLinkStatus,
   startManeuver,
@@ -13,6 +17,7 @@ import {
   toggleRouterInterfaceStatus,
   toggleSwitchPortStatus,
 } from './networkSimulation';
+import { applyPresetScenario } from './scenarios';
 
 describe('Motor de Simulação OPGW / DWDM / Transportes', () => {
   it('inicializa todos os circuitos ativos em suas rotas principais com OSNR saudável', () => {
@@ -185,5 +190,93 @@ describe('Motor de Simulação OPGW / DWDM / Transportes', () => {
       const options = getAvailableRoutesForCircuit(state, circuit.id);
       expect(options.length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('recalcula rota dinamicamente ao elevar custo OSPF do roteador', () => {
+    let state = recalculateNetworkState(createInitialNetworkState());
+    // Custo inicial de sp-r1 (VLAN 205) é 10; rota principal sp->cps->sjc->rj (430 km)
+    // Elevar +20 (para 30) adiciona penalidade ao caminho principal, convergindo para sp->sts->rj (418 km)
+    state = adjustRouterOspfCost(state, 'sp', 'sp-r1', 20);
+    const corp = state.circuits.find((c) => c.id === 'cir-corp')!;
+    expect(corp.activePath).toBe('maneuver');
+    expect(corp.currentRoute).toEqual(['sp', 'sts', 'rj']);
+  });
+
+  it('calcula ocupação e alerta sobrecarga em canal DWDM', () => {
+    let state = recalculateNetworkState(createInitialNetworkState());
+    // ch-23 tem taxa de 10G e já carrega cir-banco (10G) em opgw-sp-cps
+    const usageBefore = getChannelUsageOnLink(state, 'opgw-sp-cps', 'ch-23');
+    expect(usageBefore.usedGbps).toBe(10);
+    expect(usageBefore.overloaded).toBe(false);
+
+    const res = addCircuit(state, {
+      name: 'Extra 10G',
+      client: 'Cliente Teste',
+      sourceSiteId: 'sp',
+      targetSiteId: 'cps',
+      bandwidth: '10G',
+      vlan: 650,
+      dwdmChannelId: 'ch-23',
+      protectionType: '1+1',
+    });
+    expect(res.error).toBeUndefined();
+    state = res.state;
+    const usageAfter = getChannelUsageOnLink(state, 'opgw-sp-cps', 'ch-23');
+    expect(usageAfter.usedGbps).toBe(20);
+    expect(usageAfter.overloaded).toBe(true);
+  });
+
+  it('permite criar novo enlace OPGW e rejeita duplicidade', () => {
+    const state = recalculateNetworkState(createInitialNetworkState());
+
+    const dup = addOpgwLink(state, {
+      from: 'sp',
+      to: 'cps',
+      transmissionLine: 'Duplicado',
+      distanceKm: 90,
+    });
+    expect(dup.error).toBeDefined();
+
+    const created = addOpgwLink(state, {
+      from: 'sjc',
+      to: 'sts',
+      transmissionLine: 'LT 345kV Serra-Litoral',
+      distanceKm: 155,
+    });
+    expect(created.error).toBeUndefined();
+    expect(created.state.links.length).toBe(state.links.length + 1);
+  });
+
+  it('provisiona automaticamente VLAN ao criar novo circuito', () => {
+    const state = recalculateNetworkState(createInitialNetworkState());
+    const res = addCircuit(state, {
+      name: 'Link Campus SP-CPS',
+      client: 'Universidade',
+      sourceSiteId: 'sp',
+      targetSiteId: 'cps',
+      bandwidth: '1G',
+      vlan: 777,
+      dwdmChannelId: 'ch-25',
+      protectionType: '1+1',
+    });
+    expect(res.error).toBeUndefined();
+    const added = res.state.circuits.find((c) => c.vlan === 777)!;
+    expect(added.activePath).toBe('working');
+    expect(added.currentRoute).toEqual(['sp', 'cps']);
+  });
+
+  it('aplica cenários prontos de falha e manutenção', () => {
+    const storm = applyPresetScenario('storm_double_cut');
+    const bancoStorm = storm.circuits.find((c) => c.id === 'cir-banco')!;
+    expect(bancoStorm.activePath).toBe('down');
+
+    const vlanErr = applyPresetScenario('human_vlan_error');
+    const bancoVlan = vlanErr.circuits.find((c) => c.id === 'cir-banco')!;
+    expect(bancoVlan.activePath).toBe('down');
+    expect(bancoVlan.downReason).toContain('VLAN 102');
+
+    const maint = applyPresetScenario('planned_maintenance');
+    expect(maint.activeManeuver?.step).toBe(1);
+    expect(maint.activeManeuver?.validationOk).toBe(true);
   });
 });

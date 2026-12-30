@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Cpu,
   Network,
+  Plus,
   Power,
   Radio,
   Router,
@@ -18,7 +19,12 @@ import type {
   OpgwLink,
   SiteNode,
 } from '../engine/types';
-import { routeUsesLink } from '../engine/networkSimulation';
+import {
+  bandwidthToGbps,
+  routeUsesLink,
+  type AddCircuitInput,
+  type AddOpgwLinkInput,
+} from '../engine/networkSimulation';
 
 export type InspectorTab = 'circuits' | 'optical' | 'switches' | 'olt_router';
 
@@ -43,6 +49,8 @@ interface InspectorPanelProps {
   onToggleRouterInterfaceStatus: (siteId: string, ifaceId: string) => void;
   onAdjustRouterOspfCost: (siteId: string, ifaceId: string, delta: number) => void;
   onStartManeuverForCircuit: (circuitId: string) => void;
+  onAddCircuit: (input: AddCircuitInput) => string | undefined;
+  onAddOpgwLink: (input: AddOpgwLinkInput) => string | undefined;
 }
 
 const KNOWN_VLANS = [102, 205, 301, 410, 510];
@@ -68,7 +76,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onToggleRouterInterfaceStatus,
   onAdjustRouterOspfCost,
   onStartManeuverForCircuit,
+  onAddCircuit,
+  onAddOpgwLink,
 }) => {
+  const [showNewCircuit, setShowNewCircuit] = useState(false);
+  const [newCircuitName, setNewCircuitName] = useState('');
+  const [newCircuitClient, setNewCircuitClient] = useState('');
+  const [newCircuitSrc, setNewCircuitSrc] = useState('sp');
+  const [newCircuitDst, setNewCircuitDst] = useState('cps');
+  const [newCircuitBw, setNewCircuitBw] = useState<'1G' | '10G' | '100G'>('10G');
+  const [newCircuitVlan, setNewCircuitVlan] = useState('600');
+  const [newCircuitCh, setNewCircuitCh] = useState('ch-21');
+  const [newCircuitProt, setNewCircuitProt] = useState<'1+1' | 'unprotected'>('1+1');
+  const [circuitFormError, setCircuitFormError] = useState<string | null>(null);
+
+  const [showNewLink, setShowNewLink] = useState(false);
+  const [newLinkFrom, setNewLinkFrom] = useState('sjc');
+  const [newLinkTo, setNewLinkTo] = useState('sts');
+  const [newLinkLine, setNewLinkLine] = useState('LT 345kV Serra-Litoral');
+  const [newLinkKm, setNewLinkKm] = useState('155');
+  const [linkFormError, setLinkFormError] = useState<string | null>(null);
+
+  const [customVlanByPort, setCustomVlanByPort] = useState<Record<string, string>>({});
+
   const selectedLink = links.find((l) => l.id === selectedLinkId) ?? links[0];
   const selectedSite = sites.find((s) => s.id === selectedSiteId) ?? sites[0];
   const channelMap = new Map(channels.map((c) => [c.id, c]));
@@ -125,9 +155,161 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="inspector-body">
         {activeTab === 'circuits' && (
           <>
-            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              Selecione um circuito para destacar seu caminho na topologia, verificar a camada óptica/VLAN ou realizar uma manobra.
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                Selecione um circuito para destacar ou manobrar.
+              </p>
+              <button
+                type="button"
+                className={`btn btn-sm ${showNewCircuit ? '' : 'btn-primary'}`}
+                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                onClick={() => {
+                  setShowNewCircuit((v) => !v);
+                  setCircuitFormError(null);
+                }}
+              >
+                {!showNewCircuit && <Plus size={13} />}
+                {showNewCircuit ? 'Fechar' : 'Novo Circuito'}
+              </button>
+            </div>
+
+            {showNewCircuit && (
+              <form
+                className="form-panel"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const err = onAddCircuit({
+                    name: newCircuitName,
+                    client: newCircuitClient,
+                    sourceSiteId: newCircuitSrc,
+                    targetSiteId: newCircuitDst,
+                    bandwidth: newCircuitBw,
+                    vlan: Number(newCircuitVlan),
+                    dwdmChannelId: newCircuitCh,
+                    protectionType: newCircuitProt,
+                  });
+                  if (err) {
+                    setCircuitFormError(err);
+                    return;
+                  }
+                  setCircuitFormError(null);
+                  setNewCircuitName('');
+                  setNewCircuitClient('');
+                  setNewCircuitVlan(String(Math.min(4094, Number(newCircuitVlan) + 10)));
+                  setShowNewCircuit(false);
+                }}
+              >
+                <strong style={{ fontSize: '0.78rem' }}>Provisionar Novo Circuito</strong>
+                <div className="form-grid-2">
+                  <div className="form-field">
+                    <label htmlFor="nc-name">Nome</label>
+                    <input
+                      id="nc-name"
+                      className="text-input"
+                      placeholder="Ex: Link Empresa X"
+                      value={newCircuitName}
+                      onChange={(e) => setNewCircuitName(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="nc-client">Cliente</label>
+                    <input
+                      id="nc-client"
+                      className="text-input"
+                      placeholder="Ex: Indústria ABC"
+                      value={newCircuitClient}
+                      onChange={(e) => setNewCircuitClient(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="nc-src">Origem</label>
+                    <select
+                      id="nc-src"
+                      className="text-input"
+                      value={newCircuitSrc}
+                      onChange={(e) => setNewCircuitSrc(e.target.value)}
+                    >
+                      {sites.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="nc-dst">Destino</label>
+                    <select
+                      id="nc-dst"
+                      className="text-input"
+                      value={newCircuitDst}
+                      onChange={(e) => setNewCircuitDst(e.target.value)}
+                    >
+                      {sites.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="nc-bw">Banda</label>
+                    <select
+                      id="nc-bw"
+                      className="text-input"
+                      value={newCircuitBw}
+                      onChange={(e) => setNewCircuitBw(e.target.value as '1G' | '10G' | '100G')}
+                    >
+                      <option value="1G">1G</option>
+                      <option value="10G">10G</option>
+                      <option value="100G">100G</option>
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="nc-vlan">VLAN (1–4094)</label>
+                    <input
+                      id="nc-vlan"
+                      type="number"
+                      min={1}
+                      max={4094}
+                      className="text-input mono"
+                      value={newCircuitVlan}
+                      onChange={(e) => setNewCircuitVlan(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="nc-ch">Canal DWDM (λ)</label>
+                    <select
+                      id="nc-ch"
+                      className="text-input"
+                      value={newCircuitCh}
+                      onChange={(e) => setNewCircuitCh(e.target.value)}
+                    >
+                      {channels.map((ch) => (
+                        <option key={ch.id} value={ch.id}>
+                          CH {ch.channelNumber} ({ch.rate})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="nc-prot">Proteção</label>
+                    <select
+                      id="nc-prot"
+                      className="text-input"
+                      value={newCircuitProt}
+                      onChange={(e) => setNewCircuitProt(e.target.value as '1+1' | 'unprotected')}
+                    >
+                      <option value="1+1">Proteção 1+1</option>
+                      <option value="unprotected">Sem Proteção</option>
+                    </select>
+                  </div>
+                </div>
+                {circuitFormError && (
+                  <span style={{ fontSize: '0.73rem', color: 'var(--status-crit)' }}>
+                    {circuitFormError}
+                  </span>
+                )}
+                <button type="submit" className="btn btn-sm btn-primary">
+                  Criar e Provisionar Circuito
+                </button>
+              </form>
+            )}
             {circuits.map((circuit) => {
               const ch = channelMap.get(circuit.dwdmChannelId);
               const isSelected = circuit.id === selectedCircuitId;
@@ -331,11 +513,107 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             <div className="item-box">
-              <h3 className="item-title" style={{ marginBottom: 8 }}>
-                Canais DWDM Multiplexados neste Enlace
-              </h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <h3 className="item-title" style={{ margin: 0 }}>
+                  Canais DWDM &amp; Capacidade
+                </h3>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                  onClick={() => {
+                    setShowNewLink((v) => !v);
+                    setLinkFormError(null);
+                  }}
+                >
+                  {!showNewLink && <Plus size={12} />}
+                  {showNewLink ? 'Fechar' : 'Novo Enlace'}
+                </button>
+              </div>
+
+              {showNewLink && (
+                <form
+                  className="form-panel"
+                  style={{ marginBottom: 10 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const err = onAddOpgwLink({
+                      from: newLinkFrom,
+                      to: newLinkTo,
+                      transmissionLine: newLinkLine,
+                      distanceKm: Number(newLinkKm),
+                    });
+                    if (err) {
+                      setLinkFormError(err);
+                      return;
+                    }
+                    setLinkFormError(null);
+                    setShowNewLink(false);
+                  }}
+                >
+                  <strong style={{ fontSize: '0.76rem' }}>Criar Novo Enlace OPGW</strong>
+                  <div className="form-grid-2">
+                    <div className="form-field">
+                      <label htmlFor="nl-from">De</label>
+                      <select
+                        id="nl-from"
+                        className="text-input"
+                        value={newLinkFrom}
+                        onChange={(e) => setNewLinkFrom(e.target.value)}
+                      >
+                        {sites.map((s) => (
+                          <option key={s.id} value={s.id}>{s.shortCode} · {s.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="nl-to">Para</label>
+                      <select
+                        id="nl-to"
+                        className="text-input"
+                        value={newLinkTo}
+                        onChange={(e) => setNewLinkTo(e.target.value)}
+                      >
+                        {sites.map((s) => (
+                          <option key={s.id} value={s.id}>{s.shortCode} · {s.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="nl-line">Linha de Transmissão</label>
+                      <input
+                        id="nl-line"
+                        className="text-input"
+                        value={newLinkLine}
+                        onChange={(e) => setNewLinkLine(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="nl-km">Distância (km)</label>
+                      <input
+                        id="nl-km"
+                        type="number"
+                        min={5}
+                        max={800}
+                        className="text-input mono"
+                        value={newLinkKm}
+                        onChange={(e) => setNewLinkKm(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {linkFormError && (
+                    <span style={{ fontSize: '0.73rem', color: 'var(--status-crit)' }}>
+                      {linkFormError}
+                    </span>
+                  )}
+                  <button type="submit" className="btn btn-sm btn-primary">
+                    Adicionar Enlace OPGW
+                  </button>
+                </form>
+              )}
+
               <p style={{ margin: '0 0 10px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                Cada canal (λ) viaja em uma frequência de luz independente dentro da mesma fibra do cabo OPGW.
+                Cada canal (λ) viaja em uma frequência de luz independente. A barra indica ocupação estimada em relação à taxa do transponder.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {channels.map((ch) => {
@@ -345,6 +623,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       c.activePath !== 'down' &&
                       routeUsesLink(c.currentRoute, selectedLink.id, links)
                   );
+                  const usedGbps = circuitsInChannel.reduce(
+                    (sum, c) => sum + bandwidthToGbps(c.bandwidth),
+                    0
+                  );
+                  const capacityGbps = bandwidthToGbps(ch.rate);
+                  const overloaded = usedGbps > capacityGbps;
+                  const pct = Math.min(100, Math.round((usedGbps / capacityGbps) * 100));
                   const isActiveHere =
                     selectedLink.status !== 'cut' && circuitsInChannel.length > 0;
 
@@ -354,28 +639,42 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       style={{
                         padding: '8px 10px',
                         borderRadius: '8px',
-                        border: '1px solid var(--border-subtle)',
+                        border: `1px solid ${overloaded ? 'var(--status-crit-border)' : 'var(--border-subtle)'}`,
                         borderLeft: `4px solid ${ch.color}`,
                         background: isActiveHere ? 'var(--bg-surface)' : 'var(--bg-subtle)',
                         opacity: isActiveHere ? 1 : 0.65,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <strong style={{ fontSize: '0.8rem' }}>{ch.label}</strong>
-                        <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                          {ch.frequencyThz} THz · {ch.wavelengthNm} nm
+                        <span className="mono" style={{ fontSize: '0.71rem', color: overloaded ? 'var(--status-crit)' : 'var(--text-secondary)' }}>
+                          {usedGbps}G / {capacityGbps}G ({Math.round((usedGbps / capacityGbps) * 100)}%)
                         </span>
                       </div>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                      <div className="capacity-bar-track">
+                        <div
+                          className="capacity-bar-fill"
+                          style={{
+                            width: `${pct}%`,
+                            background: overloaded ? 'var(--status-crit)' : ch.color,
+                          }}
+                        />
+                      </div>
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                         {selectedLink.status === 'cut' ? (
                           <span style={{ color: 'var(--status-crit)' }}>Sem portadora óptica (LOS)</span>
                         ) : circuitsInChannel.length > 0 ? (
                           <span>
                             Transportando:{' '}
                             <strong>{circuitsInChannel.map((c) => c.name).join(', ')}</strong>
+                            {overloaded && (
+                              <strong style={{ color: 'var(--status-crit)', marginLeft: 6 }}>
+                                (Sobrecarga!)
+                              </strong>
+                            )}
                           </span>
                         ) : (
-                          <span>Canal livre / reserva neste trecho</span>
+                          <span>Canal livre / reserva · {ch.frequencyThz} THz</span>
                         )}
                       </div>
                     </div>
@@ -444,21 +743,53 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     VLANs configuradas (clique para adicionar/remover):
                   </span>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {KNOWN_VLANS.map((vlan) => {
-                      const enabled = port.vlans.includes(vlan);
-                      return (
-                        <button
-                          key={vlan}
-                          type="button"
-                          onClick={() => onTogglePortVlan(selectedSite.id, port.id, vlan)}
-                          className={`vlan-chip ${enabled ? '' : 'inactive'}`}
-                          style={{ border: '1px solid var(--accent-primary-border)', cursor: 'pointer' }}
-                        >
-                          {enabled ? <CheckCircle2 size={11} /> : null}
-                          VLAN {vlan}
-                        </button>
-                      );
-                    })}
+                    {Array.from(new Set([...KNOWN_VLANS, ...port.vlans]))
+                      .sort((a, b) => a - b)
+                      .map((vlan) => {
+                        const enabled = port.vlans.includes(vlan);
+                        return (
+                          <button
+                            key={vlan}
+                            type="button"
+                            onClick={() => onTogglePortVlan(selectedSite.id, port.id, vlan)}
+                            className={`vlan-chip ${enabled ? '' : 'inactive'}`}
+                            style={{ border: '1px solid var(--accent-primary-border)', cursor: 'pointer' }}
+                          >
+                            {enabled ? <CheckCircle2 size={11} /> : null}
+                            VLAN {vlan}
+                          </button>
+                        );
+                      })}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                    <input
+                      type="number"
+                      min={1}
+                      max={4094}
+                      placeholder="VLAN customizada (ex: 600)"
+                      className="text-input mono"
+                      style={{ flex: 1 }}
+                      value={customVlanByPort[port.id] ?? ''}
+                      onChange={(e) =>
+                        setCustomVlanByPort((prev) => ({ ...prev, [port.id]: e.target.value }))
+                      }
+                      aria-label={`Adicionar VLAN customizada na porta ${port.name}`}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        const parsed = Math.round(Number(customVlanByPort[port.id]));
+                        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 4094) return;
+                        if (!port.vlans.includes(parsed)) {
+                          onTogglePortVlan(selectedSite.id, port.id, parsed);
+                        }
+                        setCustomVlanByPort((prev) => ({ ...prev, [port.id]: '' }));
+                      }}
+                    >
+                      <Plus size={12} />
+                      Add VLAN
+                    </button>
                   </div>
                 </div>
               </div>

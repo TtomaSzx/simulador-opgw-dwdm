@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { BookOpen, Moon, Network, RotateCcw, Sun } from 'lucide-react';
 import { createInitialNetworkState } from './engine/initialTopology';
 import {
+  addCircuit,
+  addOpgwLink,
   adjustRouterOspfCost,
   advanceManeuverStep,
   cancelManeuver,
@@ -14,13 +16,21 @@ import {
   togglePortVlan,
   toggleRouterInterfaceStatus,
   toggleSwitchPortStatus,
+  type AddCircuitInput,
+  type AddOpgwLinkInput,
 } from './engine/networkSimulation';
+import {
+  applyPresetScenario,
+  type PresetScenario,
+  type ScenarioId,
+} from './engine/scenarios';
 import type { LayerViewMode, NetworkState } from './engine/types';
 import { TopologyMap } from './components/TopologyMap';
 import { InspectorPanel, type InspectorTab } from './components/InspectorPanel';
 import { ManeuverPanel } from './components/ManeuverPanel';
 import { EventLog } from './components/EventLog';
 import { GuidedTourBanner } from './components/GuidedTourBanner';
+import { ScenariosBar } from './components/ScenariosBar';
 
 export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -51,6 +61,7 @@ export function App() {
   const [selectedCircuitId, setSelectedCircuitId] = useState<string | null>('cir-banco');
   const [tourOpen, setTourOpen] = useState<boolean>(true);
   const [tourChapter, setTourChapter] = useState<number>(1);
+  const [activeScenarioId, setActiveScenarioId] = useState<ScenarioId | null>(null);
 
   const activeCircuitsCount = network.circuits.filter((c) => c.activePath !== 'down').length;
   const switchedCount = network.circuits.filter((c) => c.activePath === 'protection').length;
@@ -62,6 +73,37 @@ export function App() {
     setSelectedCircuitId('cir-banco');
     setSelectedLinkId('opgw-sp-cps');
     setSelectedSiteId('sp');
+    setActiveScenarioId(null);
+  };
+
+  const handleRunScenario = (scenario: PresetScenario) => {
+    setNetwork(applyPresetScenario(scenario.id));
+    setActiveScenarioId(scenario.id);
+    setLayerMode('all');
+    setInspectorTab(scenario.focusTab);
+    if (scenario.focusSiteId) setSelectedSiteId(scenario.focusSiteId);
+    if (scenario.focusLinkId) setSelectedLinkId(scenario.focusLinkId);
+    if (scenario.focusCircuitId) setSelectedCircuitId(scenario.focusCircuitId);
+  };
+
+  const handleAddCircuit = (input: AddCircuitInput): string | undefined => {
+    const res = addCircuit(network, input);
+    if (res.error) return res.error;
+    setNetwork(res.state);
+    const created = res.state.circuits[res.state.circuits.length - 1];
+    if (created) setSelectedCircuitId(created.id);
+    setActiveScenarioId(null);
+    return undefined;
+  };
+
+  const handleAddOpgwLink = (input: AddOpgwLinkInput): string | undefined => {
+    const res = addOpgwLink(network, input);
+    if (res.error) return res.error;
+    setNetwork(res.state);
+    const created = res.state.links[res.state.links.length - 1];
+    if (created) setSelectedLinkId(created.id);
+    setActiveScenarioId(null);
+    return undefined;
   };
 
   const handleSelectSite = (siteId: string) => {
@@ -199,6 +241,10 @@ export function App() {
 
       <main className="workspace-grid">
         <div className="left-column">
+          <ScenariosBar
+            activeScenarioId={activeScenarioId}
+            onRunScenario={handleRunScenario}
+          />
           <TopologyMap
             sites={network.sites}
             links={network.links}
@@ -264,6 +310,8 @@ export function App() {
             setNetwork((prev) => adjustRouterOspfCost(prev, siteId, ifaceId, delta))
           }
           onStartManeuverForCircuit={handleStartManeuverForCircuit}
+          onAddCircuit={handleAddCircuit}
+          onAddOpgwLink={handleAddOpgwLink}
         />
       </main>
       <footer className="sim-disclaimer">

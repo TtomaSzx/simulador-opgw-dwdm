@@ -45,7 +45,10 @@ Os diagramas vetoriais editáveis (`.svg`) prontos para importação direta no F
 - **Camada Óptica (DWDM)**: Multiplexação de múltiplos comprimentos de onda ($\lambda_1$ a $\lambda_4$, canais ITU-T 21/23/25/27) trafegando simultaneamente na mesma fibra OPGW.
 - **Camada Lógica (Switches L2/L3 & VLANs)**: Configuração de portas `Access` e `Trunk`, associação dinâmica de VLANs (`102`, `205`, `301`, `410`, `510`) e vínculo com transponders DWDM.
 - **OLTs GPON / XGS-PON**: Portas PON (`UP`/`DOWN`) em SP-Centro (`Huawei MA5800-X7`), Campinas (`ZTE C600`) e Rio de Janeiro (`MA5800-X15`), com ajuste de splitter (`1:16`, `1:32`, `1:64`), cálculo estimado de RX médio das ONUs e contagem de ONUs online.
-- **Roteadores L3 / OSPF / BGP**: Roteadores PE/Agregação com `ASN`, `Loopback IP`, subinterfaces L3 (`UP`/`DOWN`), ajuste de custo OSPF e sessões BGP (`Established` / `Down`) inferidas a partir das interfaces e circuitos ativos.
+- **Roteadores L3 / OSPF / BGP**: Roteadores PE/Agregação com `ASN`, `Loopback IP`, subinterfaces L3 (`UP`/`DOWN`), ajuste de custo OSPF com **recálculo dinâmico de rota** (Dijkstra estimado) e sessões BGP (`Established` / `Down`) inferidas a partir das interfaces e circuitos ativos.
+- **Capacidade de Canais DWDM (λ)**: Barra de ocupação por enlace (`Gbps usados / taxa do transponder`) e alerta visual quando um canal é sobrecarregado.
+- **Criação Customizada**: Formulários para criar **novos circuitos** (com provisionamento automático de VLAN nos switches), **novos enlaces OPGW** e **VLANs customizadas** (`1–4094`) por porta.
+- **Cenários Rápidos de Falha e Manutenção**: Botões prontos para demonstrar *Tempestade (Duplo Corte)*, *Erro Humano de VLAN*, *Queda em OLT GPON*, *Atenuação Óptica Alta* e *Manutenção Programada*.
 - **Comutação Automática (Proteção 1+1)**: Simulação de rompimento de fibra (`LOS`) com comutação simulada (`~18 ms`, referência `< 50 ms`) vs. interrupção de circuitos sem proteção.
 - **Manobras entre Transportes (Make-Before-Break)**: Fluxo guiado em 4 etapas (Validação → Pré-provisionamento → Cutover simulado com revalidação → Liberação do trecho antigo).
 - **Modo Noturno (NOC) & Modo Claro**: Tema escuro e claro de alto contraste com persistência em `localStorage`, acessibilidade por teclado e suporte a `prefers-reduced-motion`.
@@ -61,7 +64,7 @@ npm run dev
 ## Testes e Build
 
 ```bash
-# Testes unitários do motor de simulação (11 testes)
+# Testes unitários do motor de simulação (16 testes)
 npm test -- --run
 
 # Verificação de tipos, lint e build de produção
