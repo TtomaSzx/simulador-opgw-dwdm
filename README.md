@@ -39,14 +39,16 @@ Os diagramas vetoriais editáveis (`.svg`) prontos para importação direta no F
 
 ## O que o simulador demonstra
 
-- **Camada Física (OPGW)**: 6 enlaces de fibra óptica em cabos para-raios de linhas de transmissão (230 kV / 500 kV), distância em km, atenuação (dB) e cálculo de OSNR com amplificação óptica EDFA.
+> **Nota de escopo didático:** Este é um simulador estático em memória para demonstração visual e treinamento entre áreas. Métricas como OSNR, tempos de comutação (`~18 ms`, ref. `< 50 ms`), cutover (*make-before-break*), custo OSPF e sessões BGP são **aproximações educativas**, não representando cálculo óptico completo nem conexão com equipamentos reais.
+
+- **Camada Física (OPGW)**: 6 enlaces de fibra óptica em cabos para-raios de linhas de transmissão (230 kV / 500 kV), distância em km, atenuação (dB) e OSNR estimado.
 - **Camada Óptica (DWDM)**: Multiplexação de múltiplos comprimentos de onda ($\lambda_1$ a $\lambda_4$, canais ITU-T 21/23/25/27) trafegando simultaneamente na mesma fibra OPGW.
 - **Camada Lógica (Switches L2/L3 & VLANs)**: Configuração de portas `Access` e `Trunk`, associação dinâmica de VLANs (`102`, `205`, `301`, `410`, `510`) e vínculo com transponders DWDM.
-- **OLTs GPON / XGS-PON**: Portas PON (`UP`/`DOWN`) em SP-Centro (`Huawei MA5800-X7`), Campinas (`ZTE C600`) e Rio de Janeiro (`MA5800-X15`), com ajuste de splitter (`1:16`, `1:32`, `1:64`), cálculo de RX médio das ONUs e contagem de ONUs online.
-- **Roteadores L3 / OSPF / BGP**: Roteadores PE/Agregação com `ASN`, `Loopback IP`, subinterfaces L3 (`UP`/`DOWN`), ajuste de custo OSPF e sessões BGP (`Established` / `Down`) reagindo em tempo real a falhas no transporte.
-- **Comutação Automática (Proteção 1+1)**: Simulação de rompimento de fibra (`LOS`) com comutação automática em `18 ms` (`< 50 ms`) vs. interrupção de circuitos sem proteção.
-- **Manobras entre Transportes (Make-Before-Break)**: Fluxo guiado em 4 etapas (Validação → Pré-provisionamento → Cutover → Liberação do trecho antigo) para migrar tráfego sem queda do cliente.
-- **Modo Noturno (NOC) & Modo Claro**: Tema escuro e claro de alto contraste com persistência em `localStorage`.
+- **OLTs GPON / XGS-PON**: Portas PON (`UP`/`DOWN`) em SP-Centro (`Huawei MA5800-X7`), Campinas (`ZTE C600`) e Rio de Janeiro (`MA5800-X15`), com ajuste de splitter (`1:16`, `1:32`, `1:64`), cálculo estimado de RX médio das ONUs e contagem de ONUs online.
+- **Roteadores L3 / OSPF / BGP**: Roteadores PE/Agregação com `ASN`, `Loopback IP`, subinterfaces L3 (`UP`/`DOWN`), ajuste de custo OSPF e sessões BGP (`Established` / `Down`) inferidas a partir das interfaces e circuitos ativos.
+- **Comutação Automática (Proteção 1+1)**: Simulação de rompimento de fibra (`LOS`) com comutação simulada (`~18 ms`, referência `< 50 ms`) vs. interrupção de circuitos sem proteção.
+- **Manobras entre Transportes (Make-Before-Break)**: Fluxo guiado em 4 etapas (Validação → Pré-provisionamento → Cutover simulado com revalidação → Liberação do trecho antigo).
+- **Modo Noturno (NOC) & Modo Claro**: Tema escuro e claro de alto contraste com persistência em `localStorage`, acessibilidade por teclado e suporte a `prefers-reduced-motion`.
 - **Modo Apresentação (Didático)**: Roteiro em 6 capítulos para apresentar toda a rede a áreas não técnicas.
 
 ## Como executar localmente
@@ -59,9 +61,9 @@ npm run dev
 ## Testes e Build
 
 ```bash
-# Testes unitários do motor de simulação (7 testes)
+# Testes unitários do motor de simulação (11 testes)
 npm test -- --run
 
-# Verificação de tipos e build de produção
-npx tsc --noEmit && npm run build
+# Verificação de tipos, lint e build de produção
+npx tsc --noEmit && npm run lint && npm run build
 ```

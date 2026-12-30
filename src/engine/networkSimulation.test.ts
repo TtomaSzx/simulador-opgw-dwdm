@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createInitialNetworkState } from './initialTopology';
 import {
   advanceManeuverStep,
+  checkRouteHealth,
   cycleOltSplitter,
+  getAvailableRoutesForCircuit,
   recalculateNetworkState,
   setLinkStatus,
   startManeuver,
@@ -127,5 +129,61 @@ describe('Motor de Simulação OPGW / DWDM / Transportes', () => {
     state = toggleRouterInterfaceStatus(state, 'sp', 'sp-r2');
     const spRouter = state.sites.find((s) => s.id === 'sp')!.router!;
     expect(spRouter.bgpPeers.every((p) => p.status === 'Down')).toBe(true);
+  });
+
+  it('rejeita rota com terminais incompatíveis com o circuito', () => {
+    const state = recalculateNetworkState(createInitialNetworkState());
+    const banco = state.circuits.find((c) => c.id === 'cir-banco')!; // sp <-> rj
+
+    const health = checkRouteHealth(['cps', 'sjc'], banco, state.sites, state.links);
+    expect(health.ok).toBe(false);
+    expect(health.reason).toContain('Terminais');
+
+    const maneuverState = startManeuver(state, 'cir-banco', ['cps', 'sjc'], 'Rota inválida');
+    expect(maneuverState.activeManeuver?.validationOk).toBe(false);
+    expect(maneuverState.activeManeuver?.validationMessage).toContain('Terminais');
+  });
+
+  it('aborta cutover se a rota destino sofrer falha após a validação inicial', () => {
+    let state = recalculateNetworkState(createInitialNetworkState());
+
+    state = startManeuver(state, 'cir-banco', ['sp', 'sts', 'rj'], 'Transporte Sul');
+    expect(state.activeManeuver?.step).toBe(1);
+    expect(state.activeManeuver?.validationOk).toBe(true);
+
+    state = advanceManeuverStep(state); // vai para etapa 2
+    expect(state.activeManeuver?.step).toBe(2);
+
+    // Simula rompimento na rota destino antes do cutover
+    state = setLinkStatus(state, 'opgw-sp-sts', 'cut');
+
+    // Tenta executar cutover -> deve abortar na etapa 2
+    state = advanceManeuverStep(state);
+    expect(state.activeManeuver?.step).toBe(2);
+    expect(state.activeManeuver?.validationOk).toBe(false);
+    expect(state.activeManeuver?.validationMessage).toContain('Cutover abortado');
+  });
+
+  it('propaga alerta de atenuação elevada (OSNR degradado) no circuito e na manobra', () => {
+    let state = recalculateNetworkState(createInitialNetworkState());
+
+    state = setLinkStatus(state, 'opgw-sp-sts', 'degraded');
+    state = startManeuver(state, 'cir-banco', ['sp', 'sts', 'rj'], 'Transporte Sul');
+    expect(state.activeManeuver?.validationOk).toBe(true);
+    expect(state.activeManeuver?.validationMessage).toContain('alerta óptico');
+
+    state = advanceManeuverStep(state); // etapa 2
+    state = advanceManeuverStep(state); // etapa 3 (cutover com alerta)
+    const banco = state.circuits.find((c) => c.id === 'cir-banco')!;
+    expect(banco.activePath).toBe('maneuver');
+    expect(banco.downReason).toContain('OSNR estimado');
+  });
+
+  it('retorna opções de rota alternativa para todos os circuitos', () => {
+    const state = recalculateNetworkState(createInitialNetworkState());
+    for (const circuit of state.circuits) {
+      const options = getAvailableRoutesForCircuit(state, circuit.id);
+      expect(options.length).toBeGreaterThanOrEqual(2);
+    }
   });
 });

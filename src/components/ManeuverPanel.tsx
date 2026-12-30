@@ -15,7 +15,7 @@ interface ManeuverPanelProps {
 const STEP_LABELS = [
   '1. Validar Viabilidade',
   '2. Pré-provisionar Canal',
-  '3. Cutover (Sem Perda)',
+  '3. Cutover (Simulado)',
   '4. Liberar Antigo',
 ];
 

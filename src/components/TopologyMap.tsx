@@ -128,7 +128,16 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             return (
               <g
                 key={link.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Enlace ${link.name}, ${link.distanceKm} km, status ${link.status}`}
                 onClick={() => onSelectLink(link.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectLink(link.id);
+                  }
+                }}
                 style={{ cursor: 'pointer' }}
               >
                 {/* Hit area */}
@@ -294,8 +303,17 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             return (
               <g
                 key={site.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Subestação ${site.name} (${site.shortCode})`}
                 transform={`translate(${site.x}, ${site.y})`}
                 onClick={() => onSelectSite(site.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectSite(site.id);
+                  }
+                }}
                 style={{ cursor: 'pointer' }}
               >
                 {isEndpointOfSelected && (

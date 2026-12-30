@@ -131,20 +131,44 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {circuits.map((circuit) => {
               const ch = channelMap.get(circuit.dwdmChannelId);
               const isSelected = circuit.id === selectedCircuitId;
+              const getDownLabel = (reason?: string) => {
+                if (!reason) return 'Interrompido';
+                if (reason.includes('OLT')) return 'Interrompido (OLT)';
+                if (reason.includes('Roteador')) return 'Interrompido (L3)';
+                if (reason.includes('VLAN') || reason.includes('Porta de cliente') || reason.includes('Uplink')) {
+                  return 'Interrompido (VLAN/L2)';
+                }
+                if (reason.includes('LOS') || reason.includes('Rompimento')) {
+                  return 'Interrompido (LOS)';
+                }
+                return 'Interrompido';
+              };
+
               const statusBadge =
                 circuit.activePath === 'working'
-                  ? { cls: 'badge-ok', text: 'Ativo (Principal)' }
+                  ? circuit.downReason
+                    ? { cls: 'badge-warn', text: 'Ativo (Atenuação)' }
+                    : { cls: 'badge-ok', text: 'Ativo (Principal)' }
                   : circuit.activePath === 'protection'
-                    ? { cls: 'badge-warn', text: `Comutado 1+1 (${circuit.switchoverTimeMs ?? 18}ms)` }
+                    ? { cls: 'badge-warn', text: `Proteção 1+1 (~${circuit.switchoverTimeMs ?? 18}ms)` }
                     : circuit.activePath === 'maneuver'
                       ? { cls: 'badge-info', text: 'Manobrado (Ativo)' }
-                      : { cls: 'badge-crit', text: 'Interrompido (LOS)' };
+                      : { cls: 'badge-crit', text: getDownLabel(circuit.downReason) };
 
               return (
                 <div
                   key={circuit.id}
                   className={`item-box ${isSelected ? 'selected' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
                   onClick={() => onSelectCircuit(circuit.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectCircuit(circuit.id);
+                    }
+                  }}
                   style={{ cursor: 'pointer' }}
                 >
                   <div className="item-box-top">

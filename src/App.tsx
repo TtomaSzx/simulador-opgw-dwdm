@@ -6,6 +6,7 @@ import {
   advanceManeuverStep,
   cancelManeuver,
   cycleOltSplitter,
+  getAvailableRoutesForCircuit,
   recalculateNetworkState,
   setLinkStatus,
   startManeuver,
@@ -78,17 +79,12 @@ export function App() {
   const handleStartManeuverForCircuit = (circuitId: string) => {
     const circuit = network.circuits.find((c) => c.id === circuitId);
     if (!circuit) return;
-    if (circuit.sourceSiteId === 'sp' && circuit.targetSiteId === 'rj') {
-      const targetPath =
-        JSON.stringify(circuit.currentRoute) === JSON.stringify(['sp', 'sts', 'rj'])
-          ? ['sp', 'cps', 'sjc', 'rj']
-          : ['sp', 'sts', 'rj'];
-      const label =
-        targetPath.length === 3
-          ? 'Transporte Sul (OPGW Anel Litoral)'
-          : 'Transporte Norte (OPGW Vale 500kV)';
-      setNetwork((prev) => startManeuver(prev, circuitId, targetPath, label));
-    }
+    const routes = getAvailableRoutesForCircuit(network, circuitId);
+    const alternate = routes.find(
+      (r) => JSON.stringify(r.path) !== JSON.stringify(circuit.currentRoute)
+    );
+    if (!alternate) return;
+    setNetwork((prev) => startManeuver(prev, circuitId, alternate.path, alternate.label));
   };
 
   const handleRunChapterDemo = (chapterId: number) => {
@@ -270,6 +266,11 @@ export function App() {
           onStartManeuverForCircuit={handleStartManeuverForCircuit}
         />
       </main>
+      <footer className="sim-disclaimer">
+        Simulação didática em memória: OSNR, tempos de comutação (~18 ms), cutover, OSPF e BGP são
+        aproximações educativas para demonstração — não representam validação óptica ou conexão com
+        equipamentos reais.
+      </footer>
     </div>
   );
 }

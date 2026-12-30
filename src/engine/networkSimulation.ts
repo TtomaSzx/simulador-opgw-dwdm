@@ -137,10 +137,24 @@ export function checkRouteHealth(
   circuit: Circuit,
   sites: SiteNode[],
   links: OpgwLink[]
-): { ok: boolean; reason?: string } {
+): { ok: boolean; reason?: string; warning?: string } {
   if (route.length < 2) {
     return { ok: false, reason: 'Rota inválida.' };
   }
+
+  // Validate that route endpoints match circuit source and target (either direction)
+  const first = route[0];
+  const last = route[route.length - 1];
+  const matchesForward = first === circuit.sourceSiteId && last === circuit.targetSiteId;
+  const matchesReverse = first === circuit.targetSiteId && last === circuit.sourceSiteId;
+  if (!matchesForward && !matchesReverse) {
+    return {
+      ok: false,
+      reason: `Terminais da rota (${first} → ${last}) incompatíveis com o circuito (${circuit.sourceSiteId} ↔ ${circuit.targetSiteId}).`,
+    };
+  }
+
+  const degradedWarnings: string[] = [];
 
   // Check physical OPGW links along the route
   for (let i = 0; i < route.length - 1; i++) {
@@ -150,6 +164,12 @@ export function checkRouteHealth(
     }
     if (link.status === 'cut') {
       return { ok: false, reason: `Rompimento de fibra em ${link.name} (LOS).` };
+    }
+    const evaluated = calculateLinkMetrics(link);
+    if (evaluated.status === 'degraded') {
+      degradedWarnings.push(
+        `Atenuação elevada em ${link.name} (OSNR estimado: ${evaluated.estimatedOsnrDb} dB).`
+      );
     }
   }
 
@@ -167,7 +187,10 @@ export function checkRouteHealth(
     if (!dstCheck.ok) return dstCheck;
   }
 
-  return { ok: true };
+  return {
+    ok: true,
+    warning: degradedWarnings.length > 0 ? degradedWarnings.join(' ') : undefined,
+  };
 }
 
 export function recalculateNetworkState(state: NetworkState): NetworkState {
@@ -199,7 +222,7 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
         activePath: nextActive,
         currentRoute: primaryRoute,
         latencyMs: calculateRouteLatencyMs(primaryRoute, updatedLinks),
-        downReason: undefined,
+        downReason: primaryCheck.warning,
       };
     }
 
@@ -212,7 +235,7 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
             createLogEntry(
               'warning',
               'PROTEÇÃO',
-              `${circuit.name}: comutação automática 1+1 executada em 18 ms para rota de proteção (${primaryCheck.reason}).`
+              `${circuit.name}: comutação automática 1+1 simulada (~18 ms, ref. < 50 ms) para rota de proteção (${primaryCheck.reason}).`
             )
           );
         }
@@ -222,7 +245,9 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
           currentRoute: circuit.protectionPath,
           latencyMs: calculateRouteLatencyMs(circuit.protectionPath, updatedLinks),
           switchoverTimeMs: 18,
-          downReason: primaryCheck.reason,
+          downReason: protCheck.warning
+            ? `${primaryCheck.reason} | ${protCheck.warning}`
+            : primaryCheck.reason,
         };
       }
     }
@@ -438,6 +463,11 @@ export function startManeuver(
   if (!circuit) return state;
 
   const health = checkRouteHealth(targetPath, circuit, state.sites, state.links);
+  const validationMessage = !health.ok
+    ? `Bloqueio na rota destino: ${health.reason}`
+    : health.warning
+      ? `Rota destino disponível com alerta óptico estimado (${targetPath.join(' → ')}): ${health.warning}`
+      : `Rota destino íntegra (${targetPath.join(' → ')}). OSNR estimado e VLAN ${circuit.vlan} verificados.`;
 
   const nextState: NetworkState = {
     ...state,
@@ -448,13 +478,11 @@ export function startManeuver(
       step: 1,
       completed: false,
       validationOk: health.ok,
-      validationMessage: health.ok
-        ? `Rota destino íntegra (${targetPath.join(' → ')}). OSNR e VLAN ${circuit.vlan} validados.`
-        : `Bloqueio na rota destino: ${health.reason}`,
+      validationMessage,
     },
     logs: [
       createLogEntry(
-        'info',
+        health.ok ? (health.warning ? 'warning' : 'info') : 'critical',
         'MANOBRA',
         `Iniciada manobra programada do circuito "${circuit.name}" para ${targetTransportLabel}.`
       ),
@@ -481,7 +509,7 @@ export function advanceManeuverStep(state: NetworkState): NetworkState {
         createLogEntry(
           'info',
           'MANOBRA',
-          `[Etapa 2/4] Canal DWDM e VLAN ${circuit.vlan} pré-provisionados em paralelo (make-before-break).`
+          `[Etapa 2/4] Pré-provisionamento simulado em paralelo para canal DWDM e VLAN ${circuit.vlan} (make-before-break).`
         ),
         ...state.logs,
       ],
@@ -489,6 +517,32 @@ export function advanceManeuverStep(state: NetworkState): NetworkState {
   }
 
   if (maneuver.step === 2) {
+    // Re-validate right before cutover so failures after step 1 block the migration
+    const cutoverHealth = checkRouteHealth(
+      maneuver.targetPath,
+      circuit,
+      state.sites,
+      state.links
+    );
+    if (!cutoverHealth.ok) {
+      return {
+        ...state,
+        activeManeuver: {
+          ...maneuver,
+          validationOk: false,
+          validationMessage: `Cutover abortado: ${cutoverHealth.reason}`,
+        },
+        logs: [
+          createLogEntry(
+            'critical',
+            'MANOBRA',
+            `[Etapa 3/4] Cutover ABORTADO para "${circuit.name}": ${cutoverHealth.reason}`
+          ),
+          ...state.logs,
+        ],
+      };
+    }
+
     // Cutover: migrate active traffic to targetPath
     const isReturningToOriginal =
       JSON.stringify(maneuver.targetPath) === JSON.stringify(circuit.workingPath);
@@ -502,16 +556,23 @@ export function advanceManeuverStep(state: NetworkState): NetworkState {
         : c
     );
 
+    const cutoverMsg = cutoverHealth.warning
+      ? `[Etapa 3/4] Cutover simulado: "${circuit.name}" migrado para ${maneuver.targetTransportLabel} com alerta (${cutoverHealth.warning})`
+      : `[Etapa 3/4] Cutover simulado: "${circuit.name}" migrado para ${maneuver.targetTransportLabel} (make-before-break).`;
+
     const withCutover = recalculateNetworkState({
       ...state,
       circuits: updatedCircuits,
-      activeManeuver: { ...maneuver, step: 3 },
+      activeManeuver: {
+        ...maneuver,
+        step: 3,
+        validationOk: true,
+        validationMessage: cutoverHealth.warning
+          ? `Cutover concluído com alerta óptico estimado: ${cutoverHealth.warning}`
+          : `Cutover simulado concluído para ${maneuver.targetTransportLabel}.`,
+      },
       logs: [
-        createLogEntry(
-          'success',
-          'MANOBRA',
-          `[Etapa 3/4] Cutover executado: "${circuit.name}" migrado para ${maneuver.targetTransportLabel} sem perda de pacotes.`
-        ),
+        createLogEntry(cutoverHealth.warning ? 'warning' : 'success', 'MANOBRA', cutoverMsg),
         ...state.logs,
       ],
     });
