@@ -10,6 +10,8 @@ import type {
 import { routeUsesLink } from '../engine/networkSimulation';
 
 interface TopologyMapProps {
+  onMove: (id: string, x: number, y: number) => void;
+  onAdd: () => void;
   delivery?: Delivery;
   sites: SiteNode[];
   links: OpgwLink[];
@@ -26,7 +28,7 @@ interface TopologyMapProps {
 }
 
 export const TopologyMap: React.FC<TopologyMapProps> = ({
-  delivery,
+  delivery, onMove, onAdd,
   sites,
   links,
   channels,
@@ -39,6 +41,12 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
   onSelectSite,
   onSelectLink,
 }) => {
+  const [expanded, setExpanded] = React.useState(false);
+  const drag = React.useRef<{ id: string; pointer: number; dx: number; dy: number } | null>(null);
+  const point = (event: React.PointerEvent<SVGGElement>) => {
+    const matrix = event.currentTarget.ownerSVGElement?.getScreenCTM();
+    return matrix && new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  };
   const siteMap = new Map(sites.map((s) => [s.id, s]));
   const channelMap = new Map(channels.map((c) => [c.id, c]));
   const selectedCircuit = circuits.find((c) => c.id === selectedCircuitId) ?? null;
@@ -56,6 +64,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
     <section className="card" aria-label="Topologia da Rede Óptica">
       <div className="card-header">
         <h2 className="card-title">Mapa de Topologia: OPGW · DWDM · Switches</h2>
+        {sites.length > 0 && <button className="btn btn-sm mobile-zoom" aria-pressed={expanded}
+          onClick={() => setExpanded(v => !v)}>{expanded ? 'Ajustar à tela' : 'Ampliar mapa'}</button>}
         <div className="segmented-control" role="tablist" aria-label="Camada de visualização">
           {(
             [
@@ -79,10 +89,14 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
         </div>
       </div>
 
-      <div className="topology-canvas-wrap">
+      {!sites.length ? <div className="empty-map">
+        <strong>Seu mapa está vazio</strong>
+        <span>Adicione um switch DATACOM com ou sem OLT FiberHome.</span>
+        <button className="btn btn-primary" onClick={onAdd}>Adicionar primeiro POP</button>
+      </div> : <div className="topology-canvas-wrap">
         <svg
           viewBox="0 0 900 420"
-          className="topology-svg"
+          className={'topology-svg' + (expanded ? ' expanded' : '')}
           role="img"
           aria-label="Diagrama interativo de enlaces OPGW, canais DWDM e subestações"
         >
@@ -326,15 +340,37 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 tabIndex={0}
                 aria-label={`Subestação ${site.name} (${site.shortCode})`}
                 transform={`translate(${site.x}, ${site.y})`}
+                onPointerDown={event => {
+                  if (!event.isPrimary || event.button !== 0) return;
+                  const pos = point(event);
+                  if (!pos) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  drag.current = { id: site.id, pointer: event.pointerId, dx: pos.x - site.x, dy: pos.y - site.y };
+                }}
+                onPointerMove={event => {
+                  const origin = drag.current;
+                  if (!origin || origin.id !== site.id || origin.pointer !== event.pointerId) return;
+                  const pos = point(event);
+                  if (pos) onMove(site.id, pos.x - origin.dx, pos.y - origin.dy);
+                }}
+                onLostPointerCapture={() => { drag.current = null; }}
                 onClick={() => onSelectSite(site.id)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+                  const delta: Record<string, number[]> = {
+                    ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10],
+                  };
+                  if (delta[e.key]) {
+                    e.preventDefault();
+                    const [dx, dy] = delta[e.key];
+                    onMove(site.id, site.x + dx, site.y + dy);
+                  } else if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     onSelectSite(site.id);
                   }
                 }}
-                style={{ cursor: 'pointer' }}
+                style={{ cursor: 'grab', touchAction: 'none', userSelect: 'none' }}
               >
+                <title>{site.name} · {site.switchModel}</title>
                 {isEndpointOfSelected && (
                   <circle
                     r="38"
@@ -367,7 +403,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   x="0"
                   y="-5"
                   textAnchor="middle"
-                  fontSize="13"
+                  fontSize={site.shortCode.length > 5 ? 11 : 13}
                   fontWeight="700"
                   fontFamily="var(--font-mono)"
                   fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-primary)'}
@@ -395,7 +431,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="700"
                   fill="var(--text-primary)"
                 >
-                  {site.name}
+                  {site.name.length > 17 ? site.name.slice(0, 16) + '…' : site.name}
                 </text>
                 {site.olt && <text x={site.id === 'cps' ? -16 : 0} y={isEndpointOfSelected ? 67 : 56} textAnchor="middle"
                   fontSize="10" fill="var(--text-secondary)">OLT FiberHome</text>}
@@ -403,9 +439,9 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             );
           })}
         </svg>
-      </div>
+      </div>}
 
-      <div className="topology-legend">
+      {sites.length > 0 && <div className="topology-legend">
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#059669' }} />
           OPGW Íntegro
@@ -427,9 +463,9 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
           Manobra Ativa
         </span>
         <span style={{ marginLeft: 'auto', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-          Rótulos em dB indicam OSNR estimado. Selecione um enlace ou um POP para inspecionar.
+          Arraste um POP ou use as setas para movê-lo. Selecione um enlace para inspecionar o OSNR em dB.
         </span>
-      </div>
+      </div>}
     </section>
   );
 };

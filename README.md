@@ -5,6 +5,17 @@ Aplicação web interativa desenvolvida para demonstrar de forma visual e práti
 - **Acesso Online (GitHub Pages):** https://ttomaszx.github.io/simulador-opgw-dwdm/
 - **Repositório GitHub:** https://github.com/TtomaSzx/simulador-opgw-dwdm
 
+## Editor de topologias
+
+Use **Nova topologia** para começar com o mapa vazio. Em **Novo equipamento**, escolha entre o mapa atual e um novo mapa, dê nome e sigla ao POP e selecione o switch DATACOM. A OLT FiberHome é opcional.
+
+1. Adicione dois POPs e arraste os pontos para organizá-los. Também é possível usar as setas do teclado. No celular, use **Ampliar mapa** para reposicionar os pontos com mais precisão.
+2. Selecione **Criar primeiro enlace**, indique os extremos e a distância de 5 a 800 km. A posição no desenho não altera a distância.
+3. Selecione **Criar primeiro circuito** e configure banda, canal e VLAN. Para simular a queda de uma PON, use a VLAN de serviço da OLT. Para proteção 1+1, crie antes uma segunda rota sem enlaces em comum com a principal.
+4. Alterne os mapas pelo seletor **Topologia**. Cada mapa mantém o estado dos equipamentos, dos enlaces, dos circuitos e das falhas na memória desta página. Recarregar ou fechar a página descarta os mapas.
+
+O mapa vazio mantém apenas o catálogo de canais DWDM para provisionamento. Os cenários BGP/IX.br e a apresentação permanecem em **Cenários prontos**. Mudar o cenário de demonstração reinicia somente o mapa de demonstração.
+
 ## Laboratórios de rede
 
 Em **Cenários Rápidos**, escolha **BGP · SP → Rio Branco** ou **PTT · IX.br + CDN** para abrir o mapa Norte. O cenário **EDFA + Raman · 195 km** abre o orçamento óptico. Clique em um POP para trocar o modelo DATACOM. A aba **OLT & L3** mostra a FiberHome nos POPs de acesso do Sudeste.

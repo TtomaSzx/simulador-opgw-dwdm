@@ -1,3 +1,5 @@
+import { TopologyBar, TopologyDialog } from './components/TopologyEditor';
+import { addEquipment, blankTopology, moveSite, type EquipmentInput } from './engine/topologyEditor';
 import { contentDelivery, initialPolicy, rate, type ContentPolicy } from './engine/contentDelivery';
 import { PeeringLab } from './components/PeeringLab';
 import { NorthLab } from './components/NorthLab';
@@ -42,6 +44,8 @@ import { EventLog } from './components/EventLog';
 import { GuidedTourBanner } from './components/GuidedTourBanner';
 import { ScenariosBar } from './components/ScenariosBar';
 
+const demoName = 'Cenários prontos';
+
 export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -75,6 +79,51 @@ export function App() {
 
   const north = activeScenarioId === 'north' || activeScenarioId === 'peering';
   const [policy, setPolicy] = useState(() => initialPolicy(false));
+  const [editor, setEditor] = useState<'map' | 'equipment' | null>(null);
+  const [mapName, setMapName] = useState(demoName);
+  const custom = mapName !== demoName;
+  const snapshot = { network, policy, activeScenarioId, layerMode, inspectorTab,
+    selectedSiteId, selectedLinkId, selectedCircuitId, tourOpen };
+  const [maps, setMaps] = useState(() => new Map<string, typeof snapshot>());
+  const names = Array.from(new Set([demoName, ...maps.keys(), mapName]));
+
+  const switchMap = (name: string, next = maps.get(name)) => {
+    if (!next || name === mapName) return;
+    setMaps(prev => new Map(prev).set(mapName, snapshot));
+    setMapName(name);
+    setNetwork(next.network);
+    setPolicy(next.policy);
+    setActiveScenarioId(next.activeScenarioId);
+    setLayerMode(next.layerMode);
+    setInspectorTab(next.inspectorTab);
+    setSelectedSiteId(next.selectedSiteId);
+    setSelectedLinkId(next.selectedLinkId);
+    setSelectedCircuitId(next.selectedCircuitId);
+    setTourOpen(next.tourOpen);
+  };
+
+  const createMapOrEquipment = (target: string, input?: EquipmentInput) => {
+    const fresh = target !== mapName;
+    const base = fresh ? blankTopology() : network;
+    const result = input ? addEquipment(base, input) : { state: base };
+    if (result.error) return result.error;
+    const siteId = result.site?.id ?? '';
+    const tab = result.site?.olt ? 'olt_router' : 'switches';
+    if (fresh) {
+      switchMap(target, {
+        network: result.state, policy: initialPolicy(false), activeScenarioId: null,
+        layerMode: 'all', inspectorTab: tab, selectedSiteId: siteId, selectedLinkId: '',
+        selectedCircuitId: null, tourOpen: false,
+      });
+    } else {
+      setNetwork(result.state);
+      setSelectedSiteId(siteId);
+      setInspectorTab(tab);
+      setTourOpen(false);
+    }
+    return undefined;
+  };
+
   const flow = contentDelivery(network, policy);
   const handlePolicy = (patch: Partial<ContentPolicy>) => {
     const next = { ...policy, ...patch };
@@ -125,7 +174,7 @@ export function App() {
     setNetwork(res.state);
     const created = res.state.circuits[res.state.circuits.length - 1];
     if (created) setSelectedCircuitId(created.id);
-    setActiveScenarioId(null);
+    if (!north) setActiveScenarioId(null);
     return undefined;
   };
 
@@ -135,7 +184,7 @@ export function App() {
     setNetwork(res.state);
     const created = res.state.links[res.state.links.length - 1];
     if (created) setSelectedLinkId(created.id);
-    setActiveScenarioId(null);
+    if (!north) setActiveScenarioId(null);
     return undefined;
   };
 
@@ -158,7 +207,12 @@ export function App() {
     const alternate = routes.find(
       (r) => JSON.stringify(r.path) !== JSON.stringify(circuit.currentRoute)
     );
-    if (!alternate) return;
+    if (!alternate) {
+      const entry = createLogEntry('warning', 'MANOBRA', 'Não há outra rota para ' + circuit.name +
+        '. Adicione enlaces para formar um caminho alternativo.');
+      setNetwork(prev => ({ ...prev, logs: [entry, ...prev.logs].slice(0, 60) }));
+      return;
+    }
     setNetwork((prev) => startManeuver(prev, circuitId, alternate.path, alternate.label));
   };
 
@@ -252,6 +306,7 @@ export function App() {
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
             {theme === 'dark' ? 'Modo Claro' : 'Modo Noturno'}
           </button>
+          {!custom && <>
           <button
             type="button"
             className={`btn ${tourOpen ? 'btn-primary' : ''}`}
@@ -264,8 +319,13 @@ export function App() {
             <RotateCcw size={15} />
             Resetar
           </button>
+          </>}
         </div>
       </header>
+
+      <TopologyBar current={mapName} names={names} onSwitch={switchMap} onOpen={setEditor} />
+      {editor && <TopologyDialog current={mapName} names={names} equipment={editor === 'equipment'}
+        close={() => setEditor(null)} onCreate={createMapOrEquipment} />}
 
       {tourOpen && (
         <GuidedTourBanner
@@ -278,10 +338,10 @@ export function App() {
 
       <main className="workspace-grid">
         <div className="left-column">
-          <ScenariosBar
+          {!custom && <ScenariosBar
             activeScenarioId={activeScenarioId}
             onRunScenario={handleRunScenario}
-          />
+          />}
           {north && <NorthLab state={network} flow={flow} showPolicy={showPeering}
             toggleSession={id => setNetwork(prev => toggleTransportSession(prev, id))}
             adjust={(id, delta) => setNetwork(prev => adjustRouterOspfCost(prev, 'sp', id, delta))}
@@ -290,6 +350,9 @@ export function App() {
               setNetwork(prev => setLinkStatus(prev, id, cut ? 'cut' : 'up'));
             }} />}
           <TopologyMap
+            key={mapName}
+            onMove={(id, x, y) => setNetwork(prev => moveSite(prev, id, x, y))}
+            onAdd={() => setEditor('equipment')}
             delivery={north ? flow : undefined}
             sites={network.sites}
             links={network.links}
@@ -305,7 +368,7 @@ export function App() {
             onSelectCircuit={setSelectedCircuitId}
           />
 
-          <div className={north ? 'log-wrap' : 'bottom-grid'}>
+          {network.circuits.length > 0 && <div className={north ? 'log-wrap' : 'bottom-grid'}>
             {!north && <ManeuverPanel
               state={network}
               selectedCircuitId={selectedCircuitId}
@@ -317,11 +380,12 @@ export function App() {
               onCancelManeuver={() => setNetwork((prev) => cancelManeuver(prev))}
             />}
             <EventLog logs={network.logs} />
-          </div>
+          </div>}
         </div>
 
         <InspectorPanel
-          key={activeScenarioId ?? 'default'}
+          key={JSON.stringify([mapName, activeScenarioId, network.sites.length])}
+          onAddEquipment={() => setEditor('equipment')}
           north={north}
           peeringPanel={north && <PeeringLab policy={policy} flow={flow} change={handlePolicy} />}
           onSwitchModel={(id, model) => setNetwork(prev => setSwitchModel(prev, id, model))}

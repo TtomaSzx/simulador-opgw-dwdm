@@ -17,6 +17,7 @@ export function equipSite(site: SiteNode, switchModel: SwitchModel): SiteNode {
   // The 32CX has only two native SFP+ ports.
   let remaining10G = switchModel === 'DM 4770' ? 2 : Infinity;
   const ports = site.ports.map((port) => {
+    if (port.useModelRate) return { ...port, speed: speeds[speeds.length - 1] };
     // Preserve the requested rate across model changes. A faster port can carry a smaller service.
     const requested = port.requestedSpeed ?? port.speed;
     const speed: SwitchPort['speed'] = speeds.find(s =>

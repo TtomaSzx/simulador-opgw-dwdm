@@ -84,3 +84,63 @@
 .lab input[type="range"] { width: 100%; accent-color: var(--accent-primary); margin: 8px 0 0; }
 .delivery-bar { display: flex; height: 7px; border-radius: 5px; overflow: hidden; }
 .delivery-summary { background: var(--bg-subtle); padding: 8px 10px; border-radius: 6px; }
+
+.mobile-zoom { display: none; }
+.topology-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.topology-bar label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 650;
+  color: var(--text-secondary);
+  font-size: .82rem;
+  margin-right: auto;
+  min-width: 0;
+}
+.topology-bar select { width: min(48vw, 265px); }
+.topology-dialog {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  width: min(430px, 94vw);
+  padding: 22px;
+  box-shadow: var(--shadow-md);
+}
+.topology-dialog::backdrop { background: #07142688; }
+.topology-dialog h2 { font-size: 1.06rem; margin: 0; }
+.topology-dialog form { gap: 14px; }
+.topology-dialog label { font-weight: 600; }
+.topology-dialog .text-input { display: block; margin-top: 5px; padding: 9px; }
+.site-fields { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.empty-map {
+  min-height: 290px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 14px;
+  padding: 22px;
+  font-size: .85rem;
+  text-align: center;
+  color: var(--text-secondary);
+  background: radial-gradient(var(--border-subtle) 1px, transparent 1px) center / 19px 19px;
+}
+.empty-map strong { color: var(--text-primary); font-size: 1.1rem; }
+@media (max-width: 640px) {
+  .topology-bar { padding: 10px; }
+  .topology-bar label { width: 100%; }
+  .topology-bar select { flex: 1; }
+  .topology-bar .btn { flex: 1 1 auto; padding: 8px 5px; font-size: .74rem; }
+  .topology-dialog .text-input { font-size: 16px; }
+  .topology-canvas-wrap { overflow-x: auto; }
+  .topology-svg.expanded { min-width: 780px; }
+  .mobile-zoom { display: inline-flex; }
+}

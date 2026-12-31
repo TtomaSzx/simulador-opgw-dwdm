@@ -17,6 +17,8 @@ export interface SwitchPort {
   name: string;
   speed: '1G' | '10G' | '100G';
   requestedSpeed?: SwitchPort['speed'];
+  oltUplink?: boolean;
+  useModelRate?: boolean;
   mode: SwitchPortMode;
   vlans: number[];
   status: PortStatus;

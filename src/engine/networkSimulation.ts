@@ -120,6 +120,10 @@ export function checkSiteSwitchForCircuit(
   // Check OLT PON ports if this VLAN is an OLT service VLAN
   if (site.olt) {
     const oltPortsForVlan = site.olt.ports.filter((p) => p.serviceVlan === vlan);
+    if (oltPortsForVlan.length && site.ports.some(port => port.oltUplink) &&
+        !compatible.some(port => port.oltUplink)) {
+      return { ok: false, reason: 'Uplink da OLT indisponível para a VLAN ' + vlan + ' em ' + site.name + '.' };
+    }
     if (oltPortsForVlan.length > 0 && !oltPortsForVlan.some((p) => p.status === 'up')) {
       return {
         ok: false,
@@ -532,6 +536,12 @@ export function getAvailableRoutesForCircuit(
   } else if (circuit.sourceSiteId === 'sts' && circuit.targetSiteId === 'cps') {
     pushCandidate('Transporte Transversal Direto (STS → CPS)', ['sts', 'cps']);
     pushCandidate('Transporte via SP-Centro (STS → SP → CPS)', ['sts', 'sp', 'cps']);
+  }
+
+  // Include provisioned paths even for chains longer than the discovery depth.
+  if (candidates.length === 0) {
+    pushCandidate('Rota principal', circuit.workingPath);
+    if (circuit.protectionType === '1+1') pushCandidate('Proteção 1+1', circuit.protectionPath);
   }
 
   // Also include dynamically discovered paths (for custom circuits or newly added OPGW links)
@@ -1047,7 +1057,10 @@ export function addOpgwLink(
   if (findLinkBetween(state.links, input.from, input.to)) {
     return { state, error: 'Já existe um enlace OPGW entre esses dois sites.' };
   }
-  const distanceKm = Math.max(5, Math.min(800, Math.round(input.distanceKm || 60)));
+  if (!Number.isInteger(input.distanceKm) || input.distanceKm < 5 || input.distanceKm > 800) {
+    return { state, error: 'A distância deve ser um número inteiro de 5 a 800 km.' };
+  }
+  const distanceKm = input.distanceKm;
   const siteA = state.sites.find((s) => s.id === input.from);
   const siteB = state.sites.find((s) => s.id === input.to);
   if (!siteA || !siteB) {
@@ -1102,8 +1115,8 @@ export function addCircuit(
   if (!input.sourceSiteId || !input.targetSiteId || input.sourceSiteId === input.targetSiteId) {
     return { state, error: 'Origem e destino devem ser diferentes.' };
   }
-  const vlan = Math.round(input.vlan);
-  if (!Number.isFinite(vlan) || vlan < 1 || vlan > 4094) {
+  const vlan = input.vlan;
+  if (!Number.isInteger(vlan) || vlan < 1 || vlan > 4094) {
     return { state, error: 'VLAN deve estar entre 1 e 4094.' };
   }
 
@@ -1112,21 +1125,38 @@ export function addCircuit(
     return { state, error: 'Não há caminho OPGW disponível entre origem e destino.' };
   }
 
-  // Try to compute a link-disjoint protection path
-  const firstHopLinks = getRouteLinks(workingPath, state.links).map((l) => l.id);
-  const protectionPath =
-    findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
-      excludedLinkIds: new Set(firstHopLinks),
-    }) ??
-    findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
-      excludedLinkIds: firstHopLinks.length > 0 ? new Set([firstHopLinks[0]]) : undefined,
-    }) ??
-    workingPath;
+  // A 1+1 path cannot share the same OPGW links as the working path.
+  const workingLinks = getRouteLinks(workingPath, state.links);
+  const protectionPath = input.protectionType === '1+1'
+    ? findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
+        excludedLinkIds: new Set(workingLinks.map(link => link.id)),
+      })
+    : [];
+  if (!protectionPath) {
+    return { state, error: 'A proteção 1+1 exige outro caminho sem enlaces em comum. Adicione uma rota ou escolha Sem Proteção.' };
+  }
 
   const channel = state.channels.find((c) => c.id === input.dwdmChannelId);
   const requestedGbps = bandwidthToGbps(input.bandwidth);
-  const routeLinks = getRouteLinks(workingPath, state.links);
-  const overloadedLink = routeLinks.find((link) => {
+  if (!channel || bandwidthToGbps(channel.rate) < requestedGbps) {
+    return { state, error: 'Escolha um canal DWDM compatível com a banda solicitada.' };
+  }
+  const accessPort = (site: SiteNode) => {
+    const local = site.ports.filter(port => !port.dwdmChannelId);
+    const pon = site.olt?.ports.some(port => port.serviceVlan === vlan);
+    const uplink = pon && local.find(port => port.oltUplink);
+    if (uplink) return bandwidthToGbps(uplink.speed) >= requestedGbps ? uplink : undefined;
+    return local.find(port => !port.oltUplink && bandwidthToGbps(port.speed) >= requestedGbps);
+  };
+  for (const id of [input.sourceSiteId, input.targetSiteId]) {
+    const site = state.sites.find(s => s.id === id);
+    if (!site || !accessPort(site) ||
+        !site.ports.some(p => p.dwdmChannelId && bandwidthToGbps(p.speed) >= requestedGbps)) {
+      return { state, error: 'Confira as portas de acesso e DWDM em ' + (site?.name ?? id) +
+        '. A banda solicitada é ' + input.bandwidth + '.' };
+    }
+  }
+  const overloadedLink = workingLinks.find((link) => {
     const usage = getChannelUsageOnLink(state, link.id, input.dwdmChannelId);
     return usage.usedGbps + requestedGbps > usage.capacityGbps;
   });
@@ -1134,7 +1164,7 @@ export function addCircuit(
   // Automatically provision the circuit VLAN on ingress & egress switch access + DWDM trunk ports
   const updatedSites = state.sites.map((site) => {
     if (site.id !== input.sourceSiteId && site.id !== input.targetSiteId) return site;
-    const access = site.ports.find(p => !p.dwdmChannelId && bandwidthToGbps(p.speed) >= requestedGbps);
+    const access = accessPort(site);
     return {
       ...site,
       ports: site.ports.map((port) => {
@@ -1149,7 +1179,7 @@ export function addCircuit(
   });
 
   const newCircuit: Circuit = {
-    id: `cir-custom-${Date.now().toString(36)}`,
+    id: 'cir-custom-' + (state.circuits.length + 1),
     name: input.name.trim() || `Circuito ${input.sourceSiteId.toUpperCase()} ↔ ${input.targetSiteId.toUpperCase()}`,
     client: input.client.trim() || 'Cliente Customizado',
     bandwidth: input.bandwidth,

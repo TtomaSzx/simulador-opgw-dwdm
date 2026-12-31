@@ -34,6 +34,7 @@ export type InspectorTab = 'circuits' | 'optical' | 'switches' | 'olt_router';
 
 interface InspectorPanelProps {
   north: boolean;
+  onAddEquipment: () => void;
   peeringPanel: React.ReactNode;
   onSwitchModel: (id: string, model: SwitchModel) => void;
   onAmplification: (id: string, mode: Amplification) => void;
@@ -64,7 +65,7 @@ interface InspectorPanelProps {
 const KNOWN_VLANS = [102, 205, 301, 410, 510];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
-  north, peeringPanel, onSwitchModel, onAmplification,
+  north, onAddEquipment, peeringPanel, onSwitchModel, onAmplification,
   activeTab,
   onChangeTab,
   sites,
@@ -88,21 +89,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onAddCircuit,
   onAddOpgwLink,
 }) => {
+  const first = sites[0];
+  const last = sites.at(-1);
+  const serviceVlan = first?.olt?.ports[0]?.serviceVlan ?? last?.olt?.ports[0]?.serviceVlan;
   const [showNewCircuit, setShowNewCircuit] = useState(false);
   const [newCircuitName, setNewCircuitName] = useState('');
   const [newCircuitClient, setNewCircuitClient] = useState('');
-  const [newCircuitSrc, setNewCircuitSrc] = useState('sp');
-  const [newCircuitDst, setNewCircuitDst] = useState('cps');
-  const [newCircuitBw, setNewCircuitBw] = useState<'1G' | '10G' | '100G'>('10G');
-  const [newCircuitVlan, setNewCircuitVlan] = useState('600');
-  const [newCircuitCh, setNewCircuitCh] = useState('ch-21');
-  const [newCircuitProt, setNewCircuitProt] = useState<'1+1' | 'unprotected'>('1+1');
+  const [newCircuitSrc, setNewCircuitSrc] = useState(first?.id ?? '');
+  const [newCircuitDst, setNewCircuitDst] = useState(last?.id ?? '');
+  const [newCircuitBw, setNewCircuitBw] = useState<'1G' | '10G' | '100G'>(
+    [first, last].some(site => site?.switchModel === 'DM 4360') ? '1G' : '10G');
+  const [newCircuitVlan, setNewCircuitVlan] = useState(String(circuits.length ? 600 : serviceVlan ?? 600));
+  const [newCircuitCh, setNewCircuitCh] = useState(channels[0]?.id ?? '');
+  const [newCircuitProt, setNewCircuitProt] = useState<'1+1' | 'unprotected'>('unprotected');
   const [circuitFormError, setCircuitFormError] = useState<string | null>(null);
 
   const [showNewLink, setShowNewLink] = useState(false);
-  const [newLinkFrom, setNewLinkFrom] = useState('sjc');
-  const [newLinkTo, setNewLinkTo] = useState('sts');
-  const [newLinkLine, setNewLinkLine] = useState('LT 345kV Serra-Litoral');
+  const [newLinkFrom, setNewLinkFrom] = useState(sites.at(-2)?.id ?? '');
+  const [newLinkTo, setNewLinkTo] = useState(last?.id ?? '');
+  const [newLinkLine, setNewLinkLine] = useState('');
   const [newLinkKm, setNewLinkKm] = useState('155');
   const [linkFormError, setLinkFormError] = useState<string | null>(null);
 
@@ -114,7 +119,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const siteMap = new Map(sites.map((s) => [s.id, s]));
 
   const inspectCircuit = (circuit: Circuit) => {
-    if (!north) return onSelectCircuit(circuit.id);
+    if (!circuit.switchedTransit) return onSelectCircuit(circuit.id);
     const firstLink = links.find(l => l.from === circuit.sourceSiteId && l.to === circuit.workingPath[1]);
     if (firstLink) onSelectLink(firstLink.id);
   };
@@ -168,13 +173,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       <div className="inspector-body" key={activeTab}>
-        {activeTab === 'circuits' && (
+        {sites.length < 2 && <section className="lab item-box">
+          <strong>{first ? 'Adicione o segundo POP' : 'Comece pelo primeiro POP'}</strong>
+          <span>Instale os equipamentos, conecte dois pontos por um enlace OPGW e provisione um circuito.</span>
+          <button className="btn btn-primary" onClick={onAddEquipment}>Adicionar equipamento</button>
+        </section>}
+        {sites.length >= 2 && !links.length && activeTab !== 'optical' && <section className="lab item-box">
+          <strong>Conecte os POPs</strong>
+          <button className="btn btn-primary" onClick={() => {
+            setShowNewLink(true);
+            onChangeTab('optical');
+          }}>Criar primeiro enlace</button>
+        </section>}
+        {links.length > 0 && !circuits.length && activeTab !== 'circuits' && <section className="lab item-box">
+          <strong>O enlace está no mapa. Agora escolha a VLAN e a banda.</strong>
+          <button className="btn btn-primary" onClick={() => {
+            setShowNewCircuit(true);
+            onChangeTab('circuits');
+          }}>Criar primeiro circuito</button>
+        </section>}
+        {activeTab === 'circuits' && links.length > 0 && (
           <>
             {peeringPanel}
-            {north ? <p className="item-sub">Os dois circuitos são fixos. O destaque indica o transporte escolhido pelo BGP em São Paulo. Ajuste os custos no painel do mapa.</p> :
+            {north && <p className="item-sub">As sessões A e B usam os transportes originais. Outros circuitos são independentes.</p>}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                Selecione um circuito para destacar ou manobrar.
+                {north ? 'A rota BGP fica destacada no mapa.' : 'Selecione um circuito para destacar ou manobrar.'}
               </p>
               <button
                 type="button"
@@ -188,7 +212,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {!showNewCircuit && <Plus size={13} />}
                 {showNewCircuit ? 'Fechar' : 'Novo Circuito'}
               </button>
-            </div>}
+            </div>
 
             {showNewCircuit && (
               <form
@@ -454,8 +478,110 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </>
         )}
 
-        {activeTab === 'optical' && selectedLink && (
+        {activeTab === 'optical' && sites.length >= 2 && (
           <>
+            <div className="item-box">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <h3 className="item-title" style={{ margin: 0 }}>
+                  Enlaces OPGW
+                </h3>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                  onClick={() => {
+                    setShowNewLink((v) => !v);
+                    setLinkFormError(null);
+                  }}
+                >
+                  {!showNewLink && <Plus size={12} />}
+                  {showNewLink ? 'Fechar' : 'Novo Enlace'}
+                </button>
+              </div>
+
+              {showNewLink && (
+                <form
+                  className="form-panel"
+                  style={{ marginBottom: 10 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const err = onAddOpgwLink({
+                      from: newLinkFrom,
+                      to: newLinkTo,
+                      transmissionLine: newLinkLine,
+                      distanceKm: Number(newLinkKm),
+                    });
+                    if (err) {
+                      setLinkFormError(err);
+                      return;
+                    }
+                    setLinkFormError(null);
+                    setShowNewLink(false);
+                  }}
+                >
+                  <strong style={{ fontSize: '0.76rem' }}>Criar Novo Enlace OPGW</strong>
+                  <div className="form-grid-2">
+                    <div className="form-field">
+                      <label htmlFor="nl-from">De</label>
+                      <select
+                        id="nl-from"
+                        className="text-input"
+                        value={newLinkFrom}
+                        onChange={(e) => setNewLinkFrom(e.target.value)}
+                      >
+                        {sites.map((s) => (
+                          <option key={s.id} value={s.id}>{s.shortCode} · {s.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="nl-to">Para</label>
+                      <select
+                        id="nl-to"
+                        className="text-input"
+                        value={newLinkTo}
+                        onChange={(e) => setNewLinkTo(e.target.value)}
+                      >
+                        {sites.map((s) => (
+                          <option key={s.id} value={s.id}>{s.shortCode} · {s.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="nl-line">Linha de Transmissão</label>
+                      <input
+                        id="nl-line" placeholder="Opcional"
+                        className="text-input"
+                        value={newLinkLine}
+                        onChange={(e) => setNewLinkLine(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="nl-km">Distância (km)</label>
+                      <input
+                        id="nl-km" required
+                        type="number"
+                        min={5}
+                        max={800}
+                        className="text-input mono"
+                        value={newLinkKm}
+                        onChange={(e) => setNewLinkKm(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {linkFormError && (
+                    <span style={{ fontSize: '0.73rem', color: 'var(--status-crit)' }}>
+                      {linkFormError}
+                    </span>
+                  )}
+                  <button type="submit" className="btn btn-sm btn-primary">
+                    Adicionar Enlace OPGW
+                  </button>
+                </form>
+              )}
+
+            </div>
+            {selectedLink && <>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {links.map((l) => (
                 <button
@@ -464,7 +590,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className={`btn btn-sm ${l.id === selectedLink.id ? 'btn-primary' : ''}`}
                   onClick={() => onSelectLink(l.id)}
                 >
-                  {l.id.replace('opgw-', '').toUpperCase()}
+                  {siteMap.get(l.from)?.shortCode}–{siteMap.get(l.to)?.shortCode}
                 </button>
               ))}
             </div>
@@ -533,105 +659,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <OpticalLab link={selectedLink} links={links} circuits={circuits} onChange={onAmplification} />
             <div className="item-box">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <h3 className="item-title" style={{ margin: 0 }}>
-                  Canais DWDM &amp; Capacidade
-                </h3>
-                {!north && <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-                  onClick={() => {
-                    setShowNewLink((v) => !v);
-                    setLinkFormError(null);
-                  }}
-                >
-                  {!showNewLink && <Plus size={12} />}
-                  {showNewLink ? 'Fechar' : 'Novo Enlace'}
-                </button>}
-              </div>
-
-              {showNewLink && (
-                <form
-                  className="form-panel"
-                  style={{ marginBottom: 10 }}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const err = onAddOpgwLink({
-                      from: newLinkFrom,
-                      to: newLinkTo,
-                      transmissionLine: newLinkLine,
-                      distanceKm: Number(newLinkKm),
-                    });
-                    if (err) {
-                      setLinkFormError(err);
-                      return;
-                    }
-                    setLinkFormError(null);
-                    setShowNewLink(false);
-                  }}
-                >
-                  <strong style={{ fontSize: '0.76rem' }}>Criar Novo Enlace OPGW</strong>
-                  <div className="form-grid-2">
-                    <div className="form-field">
-                      <label htmlFor="nl-from">De</label>
-                      <select
-                        id="nl-from"
-                        className="text-input"
-                        value={newLinkFrom}
-                        onChange={(e) => setNewLinkFrom(e.target.value)}
-                      >
-                        {sites.map((s) => (
-                          <option key={s.id} value={s.id}>{s.shortCode} · {s.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor="nl-to">Para</label>
-                      <select
-                        id="nl-to"
-                        className="text-input"
-                        value={newLinkTo}
-                        onChange={(e) => setNewLinkTo(e.target.value)}
-                      >
-                        {sites.map((s) => (
-                          <option key={s.id} value={s.id}>{s.shortCode} · {s.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor="nl-line">Linha de Transmissão</label>
-                      <input
-                        id="nl-line"
-                        className="text-input"
-                        value={newLinkLine}
-                        onChange={(e) => setNewLinkLine(e.target.value)}
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor="nl-km">Distância (km)</label>
-                      <input
-                        id="nl-km"
-                        type="number"
-                        min={5}
-                        max={800}
-                        className="text-input mono"
-                        value={newLinkKm}
-                        onChange={(e) => setNewLinkKm(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  {linkFormError && (
-                    <span style={{ fontSize: '0.73rem', color: 'var(--status-crit)' }}>
-                      {linkFormError}
-                    </span>
-                  )}
-                  <button type="submit" className="btn btn-sm btn-primary">
-                    Adicionar Enlace OPGW
-                  </button>
-                </form>
-              )}
-
+              <h3 className="item-title">Canais DWDM &amp; Capacidade</h3>
               <p style={{ margin: '0 0 10px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                 Cada canal (λ) viaja em uma frequência de luz independente. A barra indica ocupação estimada em relação à taxa do transponder.
               </p>
@@ -702,6 +730,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 })}
               </div>
             </div>
+            </>}
           </>
         )}
 
@@ -764,7 +793,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     VLANs configuradas (clique para adicionar/remover):
                   </span>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {Array.from(new Set([...(north ? [601, 602] : KNOWN_VLANS), ...port.vlans]))
+                    {Array.from(new Set([...(north ? [601, 602] : KNOWN_VLANS), ...circuits.map(c => c.vlan), ...port.vlans]))
                       .sort((a, b) => a - b)
                       .map((vlan) => {
                         const enabled = port.vlans.includes(vlan);
@@ -851,7 +880,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               {selectedSite.olt && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-                  {selectedSite.switchModel === 'DM 4360' && (
+                  {selectedSite.switchModel === 'DM 4360' && selectedSite.olt.uplinkSpeed !== '1G' && (
                     <span className="item-sub">O perfil de 1G não comporta o uplink de referência de 10G.</span>
                   )}
                   <FiberPanel site={selectedSite} toggle={onToggleOltPortStatus} />
