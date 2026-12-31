@@ -53,7 +53,7 @@ export const INITIAL_SITES: SiteNode[] = [
     x: 150,
     y: 235,
     opticalEquipment: 'ROADM-8D / MUX 40ch DWDM',
-    switchModel: 'Switch L2/L3 Core 100G',
+    switchModel: 'DM 4770',
     ports: [
       {
         id: 'sp-p1',
@@ -95,12 +95,12 @@ export const INITIAL_SITES: SiteNode[] = [
       },
     ],
     olt: {
-      model: 'OLT Huawei MA5800-X7',
-      uplinkSpeed: '100G',
+      model: 'FiberHome AN6000-7',
+      uplinkSpeed: '2x10G',
       ports: [
         {
           id: 'sp-olt-1',
-          name: 'GPON 0/1/1',
+          name: 'GPON 1/1/1',
           technology: 'GPON',
           status: 'up',
           txPowerDbm: 4.5,
@@ -113,7 +113,7 @@ export const INITIAL_SITES: SiteNode[] = [
         },
         {
           id: 'sp-olt-2',
-          name: 'XGS-PON 0/1/2',
+          name: 'XGS-PON 1/2/1',
           technology: 'XGS-PON',
           status: 'up',
           txPowerDbm: 5.2,
@@ -181,7 +181,7 @@ export const INITIAL_SITES: SiteNode[] = [
     x: 345,
     y: 95,
     opticalEquipment: 'ROADM-4D / OADM DWDM',
-    switchModel: 'Switch Agregação L2/L3',
+    switchModel: 'DM 4170',
     ports: [
       {
         id: 'cps-p1',
@@ -204,7 +204,7 @@ export const INITIAL_SITES: SiteNode[] = [
       {
         id: 'cps-p3',
         name: '1/1/3',
-        speed: '100G',
+        speed: '10G',
         mode: 'trunk',
         vlans: [102, 205, 301, 410],
         status: 'up',
@@ -213,7 +213,7 @@ export const INITIAL_SITES: SiteNode[] = [
       },
     ],
     olt: {
-      model: 'OLT ZTE C600',
+      model: 'FiberHome AN6000-7',
       uplinkSpeed: '2x10G',
       ports: [
         {
@@ -268,7 +268,7 @@ export const INITIAL_SITES: SiteNode[] = [
     x: 560,
     y: 115,
     opticalEquipment: 'ROADM-4D / Amplificador EDFA',
-    switchModel: 'Switch Transporte L2/L3',
+    switchModel: 'DM 4360',
     ports: [
       {
         id: 'sjc-p1',
@@ -282,7 +282,7 @@ export const INITIAL_SITES: SiteNode[] = [
       {
         id: 'sjc-p2',
         name: '1/1/2',
-        speed: '100G',
+        speed: '1G',
         mode: 'trunk',
         vlans: [102, 205, 301],
         status: 'up',
@@ -317,7 +317,7 @@ export const INITIAL_SITES: SiteNode[] = [
     x: 755,
     y: 235,
     opticalEquipment: 'ROADM-8D / MUX 40ch DWDM',
-    switchModel: 'Switch L2/L3 Core 100G',
+    switchModel: 'DM 4270',
     ports: [
       {
         id: 'rj-p1',
@@ -349,12 +349,12 @@ export const INITIAL_SITES: SiteNode[] = [
       },
     ],
     olt: {
-      model: 'OLT Huawei MA5800-X15',
-      uplinkSpeed: '100G',
+      model: 'FiberHome AN6000-7',
+      uplinkSpeed: '2x10G',
       ports: [
         {
           id: 'rj-olt-1',
-          name: 'XGS-PON 0/2/1',
+          name: 'XGS-PON 1/2/1',
           technology: 'XGS-PON',
           status: 'up',
           txPowerDbm: 5.0,
@@ -413,7 +413,7 @@ export const INITIAL_SITES: SiteNode[] = [
     x: 440,
     y: 350,
     opticalEquipment: 'OADM DWDM / EDFA Litoral',
-    switchModel: 'Switch Agregação Litoral',
+    switchModel: 'DM 4370',
     ports: [
       {
         id: 'sts-p1',
@@ -427,7 +427,7 @@ export const INITIAL_SITES: SiteNode[] = [
       {
         id: 'sts-p2',
         name: '1/1/2',
-        speed: '100G',
+        speed: '10G',
         mode: 'trunk',
         vlans: [102, 205, 301, 410],
         status: 'up',

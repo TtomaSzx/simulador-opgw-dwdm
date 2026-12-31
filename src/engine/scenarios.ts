@@ -1,3 +1,4 @@
+import { createNorthNetwork } from './north';
 import { createInitialNetworkState } from './initialTopology';
 import {
   createLogEntry,
@@ -11,6 +12,11 @@ import {
 import type { NetworkState } from './types';
 
 export type ScenarioId =
+  | 'north'
+  | 'peering'
+  | 'edfa'
+  | 'hybrid'
+  | 'single_cut'
   | 'storm_double_cut'
   | 'human_vlan_error'
   | 'olt_failure'
@@ -28,6 +34,31 @@ export interface PresetScenario {
 }
 
 export const PRESET_SCENARIOS: PresetScenario[] = [
+  {
+    id: 'north', label: 'BGP · SP → Rio Branco',
+    description: 'Dois transportes independentes, com custos ajustáveis e falhas por trecho.',
+    focusTab: 'circuits', focusLinkId: 'opgw-sp-cgb', focusCircuitId: 'A', focusSiteId: 'sp',
+  },
+  {
+    id: 'peering', label: 'PTT · IX.br + CDN',
+    description: 'Compare peering, trânsito e cache local na entrega de conteúdo ao Acre.',
+    focusTab: 'circuits', focusLinkId: 'opgw-sp-cgb', focusCircuitId: 'A', focusSiteId: 'sp',
+  },
+  {
+    id: 'edfa', label: 'EDFA · 140 km',
+    description: 'Compare a margem com e sem EDFA entre Campinas e São José.',
+    focusTab: 'optical', focusLinkId: 'opgw-cps-sjc', focusCircuitId: 'cir-tele',
+  },
+  {
+    id: 'hybrid', label: 'EDFA + Raman · 195 km',
+    description: 'Compare Raman, EDFA e ganho híbrido entre São José e Rio.',
+    focusTab: 'optical', focusLinkId: 'opgw-sjc-rj', focusCircuitId: 'cir-corp',
+  },
+  {
+    id: 'single_cut', label: 'Corte com proteção',
+    description: 'Interrompa o caminho principal e veja quais circuitos sobrevivem pela proteção.',
+    focusTab: 'optical', focusLinkId: 'opgw-sp-cps', focusCircuitId: 'cir-banco',
+  },
   {
     id: 'storm_double_cut',
     label: 'Tempestade (Duplo Corte)',
@@ -47,7 +78,7 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
   {
     id: 'olt_failure',
     label: 'Queda em OLT GPON',
-    description: 'Ajusta splitter para 1:64 e desliga GPON 0/1/1 em SP-Centro, afetando VLAN 510.',
+    description: 'Ajusta splitter para 1:64 e desliga GPON 1/1/1 em SP-Centro, afetando VLAN 510.',
     focusTab: 'olt_router',
     focusSiteId: 'sp',
     focusCircuitId: 'cir-ftth',
@@ -70,7 +101,11 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
 ];
 
 export function applyPresetScenario(scenarioId: ScenarioId): NetworkState {
+  if (scenarioId === 'north' || scenarioId === 'peering') return recalculateNetworkState(createNorthNetwork());
   let state = recalculateNetworkState(createInitialNetworkState());
+
+  if (scenarioId === 'edfa' || scenarioId === 'hybrid') return state;
+  if (scenarioId === 'single_cut') return setLinkStatus(state, 'opgw-sp-cps', 'cut');
 
   if (scenarioId === 'storm_double_cut') {
     state = setLinkStatus(state, 'opgw-sp-cps', 'cut');
@@ -112,7 +147,7 @@ export function applyPresetScenario(scenarioId: ScenarioId): NetworkState {
         createLogEntry(
           'warning',
           'OLT',
-          'Cenário aplicado: Degradação (1:64) e queda da porta GPON 0/1/1 em SP-Centro.'
+          'Cenário aplicado: Degradação (1:64) e queda da porta GPON 1/1/1 em SP-Centro.'
         ),
         ...state.logs,
       ],

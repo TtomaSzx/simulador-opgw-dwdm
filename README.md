@@ -5,7 +5,25 @@ Aplicação web interativa desenvolvida para demonstrar de forma visual e práti
 - **Acesso Online (GitHub Pages):** https://ttomaszx.github.io/simulador-opgw-dwdm/
 - **Repositório GitHub:** https://github.com/TtomaSzx/simulador-opgw-dwdm
 
-## Preview Visual do Projeto
+## Editor de topologias
+
+Clique em **Nova topologia** na barra acima do mapa. Dê um nome à simulação e escolha **Criar mapa vazio**. Só o catálogo de canais DWDM fica disponível para provisionamento.
+
+1. Use **Novo POP** para criar cada local com nome e sigla. O rack começa vazio. Arraste os POPs ou use as setas do teclado para organizar o desenho.
+2. Clique em **Novo equipamento**. Escolha o POP, o tipo e o modelo. Repita para instalar outros equipamentos no mesmo local. Em **POP e rack**, conecte a OLT a um switch local. Roteadores também podem ir direto à linha.
+3. Com dois POPs, use **Criar primeiro enlace** e informe a distância de 5 a 800 km. A posição no desenho não altera a distância. Configure EDFA e Raman no enlace. Instale MUX ou ROADM nos POPs intermediários.
+4. Em **Criar primeiro circuito**, escolha os equipamentos das duas pontas, a banda, o canal e a VLAN. Use a mesma VLAN da OLT quando ela for a ponta de acesso. Para proteção 1+1, crie uma segunda rota sem enlaces em comum com a principal.
+5. Use **Simulação** para alternar entre mapas ou voltar a **Cenários prontos**, onde ficam os exemplos de custos BGP, IX.br e CDN. **Recarregar ou fechar a página descarta as simulações criadas.**
+
+Também é possível começar em **Novo equipamento** e selecionar **Nova topologia do zero** para criar o mapa e o primeiro POP junto com o equipamento.
+
+## Laboratórios de rede
+
+Em **Cenários Rápidos**, escolha **BGP · SP → Rio Branco** ou **PTT · IX.br + CDN** para abrir o mapa Norte. O cenário **EDFA + Raman · 195 km** abre o orçamento óptico. Clique em um POP para trocar o modelo DATACOM. A aba **OLT & L3** mostra a FiberHome nos POPs de acesso do Sudeste.
+
+O [roteiro de laboratório](docs/laboratorios-noc.md) contém exercícios, resultados esperados, critérios de diagnóstico e referências. Ao escolher outro cenário, a simulação em memória volta às condições iniciais dele.
+
+## Imagens da versão anterior
 
 ### Modo Noturno (NOC) — OLTs GPON/XGS-PON & Roteadores L3/BGP
 ![Simulador em Modo Noturno com OLT e Roteador L3](docs/images/simulador-modo-noturno-olt-l3.png)
@@ -41,10 +59,12 @@ Os diagramas vetoriais editáveis (`.svg`) prontos para importação direta no F
 
 > **Nota de escopo didático:** Este é um simulador estático em memória para demonstração visual e treinamento entre áreas. Métricas como OSNR, tempos de comutação (`~18 ms`, ref. `< 50 ms`), cutover (*make-before-break*), custo OSPF e sessões BGP são **aproximações educativas**, não representando cálculo óptico completo nem conexão com equipamentos reais.
 
-- **Camada Física (OPGW)**: 6 enlaces de fibra óptica em cabos para-raios de linhas de transmissão (230 kV / 500 kV), distância em km, atenuação (dB) e OSNR estimado.
+- **Camada Física (OPGW)**: 6 enlaces no Sudeste e 4 corredores no cenário Norte, com fibra óptica em cabos para-raios de linhas de transmissão (230 kV / 500 kV), distância em km, atenuação (dB) e OSNR estimado.
 - **Camada Óptica (DWDM)**: Multiplexação de múltiplos comprimentos de onda ($\lambda_1$ a $\lambda_4$, canais ITU-T 21/23/25/27) trafegando simultaneamente na mesma fibra OPGW.
+- **Equipamentos e transporte** — Seis perfis DATACOM, etapas de amplificação EDFA/Raman e comparação entre corte, perda extra, margem insuficiente e restauração.
+- **Entrega de conteúdo** — Dois transportes iBGP até Rio Branco, peering no IX.br SP, trânsito IP e cache CDN com percentual de bytes ajustável.
 - **Camada Lógica (Switches L2/L3 & VLANs)**: Configuração de portas `Access` e `Trunk`, associação dinâmica de VLANs (`102`, `205`, `301`, `410`, `510`) e vínculo com transponders DWDM.
-- **OLTs GPON / XGS-PON**: Portas PON (`UP`/`DOWN`) em SP-Centro (`Huawei MA5800-X7`), Campinas (`ZTE C600`) e Rio de Janeiro (`MA5800-X15`), com ajuste de splitter (`1:16`, `1:32`, `1:64`), cálculo estimado de RX médio das ONUs e contagem de ONUs online.
+- **OLTs GPON / XGS-PON**: Portas PON (`UP`/`DOWN`) em OLTs FiberHome AN6000-7 em SP-Centro, Campinas e Rio de Janeiro, com ajuste de splitter (`1:16`, `1:32`, `1:64`), cálculo estimado de RX médio das ONUs e contagem de ONUs online.
 - **Roteadores L3 / OSPF / BGP**: Roteadores PE/Agregação com `ASN`, `Loopback IP`, subinterfaces L3 (`UP`/`DOWN`), ajuste de custo OSPF com **recálculo dinâmico de rota** (Dijkstra estimado) e sessões BGP (`Established` / `Down`) inferidas a partir das interfaces e circuitos ativos.
 - **Capacidade de Canais DWDM (λ)**: Barra de ocupação por enlace (`Gbps usados / taxa do transponder`) e alerta visual quando um canal é sobrecarregado.
 - **Criação Customizada**: Formulários para criar **novos circuitos** (com provisionamento automático de VLAN nos switches), **novos enlaces OPGW** e **VLANs customizadas** (`1–4094`) por porta.
@@ -52,7 +72,7 @@ Os diagramas vetoriais editáveis (`.svg`) prontos para importação direta no F
 - **Comutação Automática (Proteção 1+1)**: Simulação de rompimento de fibra (`LOS`) com comutação simulada (`~18 ms`, referência `< 50 ms`) vs. interrupção de circuitos sem proteção.
 - **Manobras entre Transportes (Make-Before-Break)**: Fluxo guiado em 4 etapas (Validação → Pré-provisionamento → Cutover simulado com revalidação → Liberação do trecho antigo).
 - **Modo Noturno (NOC) & Modo Claro**: Tema escuro e claro de alto contraste com persistência em `localStorage`, acessibilidade por teclado e suporte a `prefers-reduced-motion`.
-- **Modo Apresentação (Didático)**: Roteiro em 6 capítulos para apresentar toda a rede a áreas não técnicas.
+- **Modo Apresentação (Didático)**: Roteiro em 10 capítulos para apresentar toda a rede a áreas não técnicas.
 
 ## Como executar localmente
 
@@ -64,7 +84,7 @@ npm run dev
 ## Testes e Build
 
 ```bash
-# Testes unitários do motor de simulação (16 testes)
+# Testes unitários do motor de simulação
 npm test -- --run
 
 # Verificação de tipos, lint e build de produção

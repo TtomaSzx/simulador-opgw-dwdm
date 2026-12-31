@@ -1,3 +1,9 @@
+import { rackIssue } from './rack';
+import { equipSite, type SwitchModel } from './equipment';
+import { ampNames, calculateLinkMetrics } from './optics';
+import { bestNorthRoute } from './north';
+import type { Amplification } from './types';
+export { calculateLinkMetrics } from './optics';
 import type {
   Circuit,
   NetworkLogEntry,
@@ -48,27 +54,24 @@ export function routeUsesLink(route: string[], linkId: string, links: OpgwLink[]
   return getRouteLinks(route, links).some((l) => l.id === linkId);
 }
 
-export function calculateLinkMetrics(link: OpgwLink): OpgwLink {
-  const baseLoss = link.distanceKm * link.baseAttenuationDbPerKm;
-  const totalAttenuationDb = Number((baseLoss + link.extraAttenuationDb).toFixed(1));
-  // EDFA inline amplification compensates nominal span loss; ASE noise scales gently with distance
-  const ampStages = Math.floor(link.distanceKm / 100);
-  const estimatedOsnrDb =
-    link.status === 'cut'
-      ? 0
-      : Number(Math.max(8, 27.5 - ampStages * 0.9 - link.extraAttenuationDb * 0.85).toFixed(1));
+export function setAmplification(state: NetworkState, linkId: string, mode: Amplification) {
+  const link = state.links.find(l => l.id === linkId);
+  if (!link || link.status === 'cut' || mode === link.amplification) return state;
+  return recalculateNetworkState({
+    ...state,
+    links: state.links.map(l => l.id === linkId ? { ...l, amplification: mode } : l),
+    logs: [createLogEntry('info', 'DWDM', link.name + ' · ' + ampNames[mode]), ...state.logs],
+  });
+}
 
-  let status = link.status;
-  if (status !== 'cut') {
-    status = link.extraAttenuationDb >= 8 || estimatedOsnrDb < 16 ? 'degraded' : 'up';
-  }
-
-  return {
-    ...link,
-    status,
-    totalAttenuationDb,
-    estimatedOsnrDb,
-  };
+export function setSwitchModel(state: NetworkState, siteId: string, model: SwitchModel) {
+  const site = state.sites.find(s => s.id === siteId);
+  if (!site || site.switchModel === model) return state;
+  return recalculateNetworkState({
+    ...state,
+    sites: state.sites.map(s => s.id === siteId ? equipSite(s, model) : s),
+    logs: [createLogEntry('info', 'SWITCH', site.name + ' · DATACOM ' + model), ...state.logs],
+  });
 }
 
 export function calculateRouteLatencyMs(route: string[], links: OpgwLink[]): number {
@@ -80,7 +83,8 @@ export function calculateRouteLatencyMs(route: string[], links: OpgwLink[]): num
 
 export function checkSiteSwitchForCircuit(
   site: SiteNode,
-  vlan: number
+  vlan: number,
+  bandwidth: Circuit['bandwidth'] = '1G'
 ): { ok: boolean; reason?: string } {
   const matchingPorts = site.ports.filter((p) => p.vlans.includes(vlan));
   if (matchingPorts.length === 0) {
@@ -107,9 +111,20 @@ export function checkSiteSwitchForCircuit(
     };
   }
 
+  const compatible = matchingPorts.filter(p =>
+    p.status === 'up' && bandwidthToGbps(p.speed) >= bandwidthToGbps(bandwidth));
+  if (!compatible.some(p => p.dwdmChannelId) || !compatible.some(p => !p.dwdmChannelId)) {
+    return { ok: false, reason: site.name + ' · DATACOM ' + site.switchModel +
+      ' sem par de portas compatível com ' + bandwidth + ' na VLAN ' + vlan + '.' };
+  }
+
   // Check OLT PON ports if this VLAN is an OLT service VLAN
   if (site.olt) {
     const oltPortsForVlan = site.olt.ports.filter((p) => p.serviceVlan === vlan);
+    if (oltPortsForVlan.length && site.ports.some(port => port.oltUplink) &&
+        !compatible.some(port => port.oltUplink)) {
+      return { ok: false, reason: 'Uplink da OLT indisponível para a VLAN ' + vlan + ' em ' + site.name + '.' };
+    }
     if (oltPortsForVlan.length > 0 && !oltPortsForVlan.some((p) => p.status === 'up')) {
       return {
         ok: false,
@@ -166,6 +181,9 @@ export function checkRouteHealth(
       return { ok: false, reason: `Rompimento de fibra em ${link.name} (LOS).` };
     }
     const evaluated = calculateLinkMetrics(link);
+    if (evaluated.opticalFailure) {
+      return { ok: false, reason: 'Sinal fora do limite de RX ou OSNR em ' + link.name + '.' };
+    }
     if (evaluated.status === 'degraded') {
       degradedWarnings.push(
         `Atenuação elevada em ${link.name} (OSNR estimado: ${evaluated.estimatedOsnrDb} dB).`
@@ -173,17 +191,37 @@ export function checkRouteHealth(
     }
   }
 
+  if (circuit.switchedTransit) {
+    for (const id of route.slice(1, -1)) {
+      const site = sites.find(s => s.id === id);
+      const ports = site?.ports.filter(p => p.status === 'up' && p.vlans.includes(circuit.vlan)
+        && bandwidthToGbps(p.speed) >= bandwidthToGbps(circuit.bandwidth));
+      if (!ports || ports.length < 2) {
+        return { ok: false, reason: 'Trânsito L2 indisponível em ' + site?.name +
+          ' · confira portas ' + circuit.bandwidth + ' e VLAN ' + circuit.vlan + '.' };
+      }
+    }
+  }
+
+  for (const site of sites) {
+    if (!site.rack || !route.includes(site.id)) continue;
+    const from = site.id === circuit.sourceSiteId;
+    const to = site.id === circuit.targetSiteId;
+    const error = rackIssue(site, from ? circuit.sourceDevice : circuit.targetDevice, circuit.vlan,
+      bandwidthToGbps(circuit.bandwidth), !from && !to);
+    if (error) return { ok: false, reason: error };
+  }
   // Check L2 Switch ports and VLANs at ingress and egress sites
   const sourceSite = sites.find((s) => s.id === circuit.sourceSiteId);
   const targetSite = sites.find((s) => s.id === circuit.targetSiteId);
 
-  if (sourceSite) {
-    const srcCheck = checkSiteSwitchForCircuit(sourceSite, circuit.vlan);
+  if (sourceSite && !sourceSite.rack) {
+    const srcCheck = checkSiteSwitchForCircuit(sourceSite, circuit.vlan, circuit.bandwidth);
     if (!srcCheck.ok) return srcCheck;
   }
 
-  if (targetSite) {
-    const dstCheck = checkSiteSwitchForCircuit(targetSite, circuit.vlan);
+  if (targetSite && !targetSite.rack) {
+    const dstCheck = checkSiteSwitchForCircuit(targetSite, circuit.vlan, circuit.bandwidth);
     if (!dstCheck.ok) return dstCheck;
   }
 
@@ -277,10 +315,11 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
     const hasLocalInterfaceUp = site.router.interfaces.some((i) => i.status === 'up');
     const updatedPeers = site.router.bgpPeers.map((peer) => {
       const peerReachable =
-        hasLocalInterfaceUp &&
+        !peer.disabled && hasLocalInterfaceUp &&
         updatedCircuits.some(
           (c) =>
             c.activePath !== 'down' &&
+            (!peer.transportId || peer.transportId === c.id) &&
             c.currentRoute.includes(site.id) &&
             c.currentRoute.includes(peer.peerSiteId)
         );
@@ -298,6 +337,13 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
     };
   });
 
+  const before = bestNorthRoute(state);
+  const after = bestNorthRoute({ ...state, sites: updatedSites, circuits: updatedCircuits });
+  if (before?.id !== after?.id) {
+    newLogs.unshift(createLogEntry(after ? 'info' : 'critical', 'ROTEADOR',
+      'BGP · 203.0.113.0/24 · ' + (before?.id ?? 'sem rota') + ' → ' +
+      (after ? after.circuit.name + ' (custo ' + after.cost + ')' : 'sem rota disponível')));
+  }
   return {
     ...state,
     sites: updatedSites,
@@ -307,13 +353,30 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
   };
 }
 
+export function toggleTransportSession(state: NetworkState, transportId: string) {
+  const session = state.sites.find(s => s.id === 'sp')?.router?.bgpPeers
+    .find(p => p.transportId === transportId);
+  if (!session) return state;
+  const disabled = !session.disabled;
+  const sites = state.sites.map(site => {
+    if (!site.router) return site;
+    const bgpPeers = site.router.bgpPeers.map(p =>
+      p.transportId === transportId ? { ...p, disabled } : p);
+    return { ...site, router: { ...site.router, bgpPeers } };
+  });
+  const message = 'Sessão iBGP ' + transportId + (disabled ? ' desativada' : ' habilitada') +
+    ' sem alteração na fibra.';
+  return recalculateNetworkState({ ...state, sites,
+    logs: [createLogEntry(disabled ? 'warning' : 'info', 'ROTEADOR', message), ...state.logs] });
+}
+
 export function setLinkStatus(
   state: NetworkState,
   linkId: string,
   status: OpgwLink['status']
 ): NetworkState {
   const target = state.links.find((l) => l.id === linkId);
-  if (!target) return state;
+  if (!target || (target.status === 'cut' && status === 'degraded')) return state;
 
   const extraAttenuationDb = status === 'degraded' ? 12 : status === 'up' ? 0 : target.extraAttenuationDb;
   const logMsg =
@@ -321,7 +384,7 @@ export function setLinkStatus(
       ? `Alarme LOS: rompimento simulado no cabo ${target.name} (${target.transmissionLine}).`
       : status === 'degraded'
         ? `Alerta óptico: atenuação elevada (+12 dB) em ${target.name}.`
-        : `Enlace ${target.name} reparado e operando com atenuação nominal.`;
+        : `Enlace ${target.name} com perda extra removida. Confira a margem óptica.`;
 
   const severity = status === 'cut' ? 'critical' : status === 'degraded' ? 'warning' : 'success';
 
@@ -482,6 +545,12 @@ export function getAvailableRoutesForCircuit(
   } else if (circuit.sourceSiteId === 'sts' && circuit.targetSiteId === 'cps') {
     pushCandidate('Transporte Transversal Direto (STS → CPS)', ['sts', 'cps']);
     pushCandidate('Transporte via SP-Centro (STS → SP → CPS)', ['sts', 'sp', 'cps']);
+  }
+
+  // Include provisioned paths even for chains longer than the discovery depth.
+  if (candidates.length === 0) {
+    pushCandidate('Rota principal', circuit.workingPath);
+    if (circuit.protectionType === '1+1') pushCandidate('Proteção 1+1', circuit.protectionPath);
   }
 
   // Also include dynamically discovered paths (for custom circuits or newly added OPGW links)
@@ -842,7 +911,7 @@ export function findLowestCostPath(
   const unvisited = new Set<string>();
 
   for (const link of links) {
-    if (link.status === 'cut') continue;
+    if (link.status === 'cut' || link.opticalFailure) continue;
     if (options?.excludedLinkIds?.has(link.id)) continue;
     unvisited.add(link.from);
     unvisited.add(link.to);
@@ -868,7 +937,7 @@ export function findLowestCostPath(
     unvisited.delete(current);
 
     for (const link of links) {
-      if (link.status === 'cut') continue;
+      if (link.status === 'cut' || link.opticalFailure) continue;
       if (options?.excludedLinkIds?.has(link.id)) continue;
       const neighbor =
         link.from === current ? link.to : link.to === current ? link.from : null;
@@ -931,7 +1000,7 @@ export function adjustRouterOspfCost(
   ];
 
   const updatedCircuits = state.circuits.map((circuit) => {
-    if (circuit.vlan !== iface.vlan) return circuit;
+    if (circuit.switchedTransit || circuit.vlan !== iface.vlan) return circuit;
     // Build dynamic link penalty derived from OSPF cost difference relative to baseline 10
     const linkExtraCost = new Map<string, number>();
     for (const link of state.links) {
@@ -997,7 +1066,10 @@ export function addOpgwLink(
   if (findLinkBetween(state.links, input.from, input.to)) {
     return { state, error: 'Já existe um enlace OPGW entre esses dois sites.' };
   }
-  const distanceKm = Math.max(5, Math.min(800, Math.round(input.distanceKm || 60)));
+  if (!Number.isInteger(input.distanceKm) || input.distanceKm < 5 || input.distanceKm > 800) {
+    return { state, error: 'A distância deve ser um número inteiro de 5 a 800 km.' };
+  }
+  const distanceKm = input.distanceKm;
   const siteA = state.sites.find((s) => s.id === input.from);
   const siteB = state.sites.find((s) => s.id === input.to);
   if (!siteA || !siteB) {
@@ -1035,6 +1107,8 @@ export function addOpgwLink(
 }
 
 export interface AddCircuitInput {
+  sourceDevice?: string;
+  targetDevice?: string;
   name: string;
   client: string;
   sourceSiteId: string;
@@ -1052,31 +1126,58 @@ export function addCircuit(
   if (!input.sourceSiteId || !input.targetSiteId || input.sourceSiteId === input.targetSiteId) {
     return { state, error: 'Origem e destino devem ser diferentes.' };
   }
-  const vlan = Math.round(input.vlan);
-  if (!Number.isFinite(vlan) || vlan < 1 || vlan > 4094) {
+  const vlan = input.vlan;
+  if (!Number.isInteger(vlan) || vlan < 1 || vlan > 4094) {
     return { state, error: 'VLAN deve estar entre 1 e 4094.' };
   }
 
-  const workingPath = findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links);
+  // A bare intermediate POP cannot relay an optical signal.
+  const transitBlocked = new Set(state.sites.filter(site => site.rack &&
+    site.id !== input.sourceSiteId && site.id !== input.targetSiteId &&
+    rackIssue(site, undefined, vlan, 0, true)).map(site => site.id));
+  const eligible = state.links.filter(l => !transitBlocked.has(l.from) && !transitBlocked.has(l.to));
+  const workingPath = findLowestCostPath(input.sourceSiteId, input.targetSiteId, eligible);
   if (!workingPath) {
-    return { state, error: 'Não há caminho OPGW disponível entre origem e destino.' };
+    return { state, error: 'Sem caminho disponível. Confira os enlaces e o MUX ou ROADM nos POPs de passagem.' };
   }
 
-  // Try to compute a link-disjoint protection path
-  const firstHopLinks = getRouteLinks(workingPath, state.links).map((l) => l.id);
-  const protectionPath =
-    findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
-      excludedLinkIds: new Set(firstHopLinks),
-    }) ??
-    findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
-      excludedLinkIds: firstHopLinks.length > 0 ? new Set([firstHopLinks[0]]) : undefined,
-    }) ??
-    workingPath;
+  // A 1+1 path cannot share the same OPGW links as the working path.
+  const workingLinks = getRouteLinks(workingPath, state.links);
+  const protectionPath = input.protectionType === '1+1'
+    ? findLowestCostPath(input.sourceSiteId, input.targetSiteId, eligible, {
+        excludedLinkIds: new Set(workingLinks.map(link => link.id)),
+      })
+    : [];
+  if (!protectionPath) {
+    return { state, error: 'A proteção 1+1 exige outro caminho sem enlaces em comum. Adicione uma rota ou escolha Sem Proteção.' };
+  }
 
   const channel = state.channels.find((c) => c.id === input.dwdmChannelId);
   const requestedGbps = bandwidthToGbps(input.bandwidth);
-  const routeLinks = getRouteLinks(workingPath, state.links);
-  const overloadedLink = routeLinks.find((link) => {
+  if (!channel || bandwidthToGbps(channel.rate) < requestedGbps) {
+    return { state, error: 'Escolha um canal DWDM compatível com a banda solicitada.' };
+  }
+  const accessPort = (site: SiteNode) => {
+    const local = site.ports.filter(port => !port.dwdmChannelId);
+    const pon = site.olt?.ports.some(port => port.serviceVlan === vlan);
+    const uplink = pon && local.find(port => port.oltUplink);
+    if (uplink) return bandwidthToGbps(uplink.speed) >= requestedGbps ? uplink : undefined;
+    return local.find(port => !port.oltUplink && bandwidthToGbps(port.speed) >= requestedGbps);
+  };
+  for (const id of [input.sourceSiteId, input.targetSiteId]) {
+    const site = state.sites.find(s => s.id === id);
+    if (site?.rack) {
+      const error = rackIssue(site, id === input.sourceSiteId ? input.sourceDevice : input.targetDevice, vlan, requestedGbps);
+      if (error) return { state, error };
+      continue;
+    }
+    if (!site || !accessPort(site) ||
+        !site.ports.some(p => p.dwdmChannelId && bandwidthToGbps(p.speed) >= requestedGbps)) {
+      return { state, error: 'Confira as portas de acesso e DWDM em ' + (site?.name ?? id) +
+        '. A banda solicitada é ' + input.bandwidth + '.' };
+    }
+  }
+  const overloadedLink = workingLinks.find((link) => {
     const usage = getChannelUsageOnLink(state, link.id, input.dwdmChannelId);
     return usage.usedGbps + requestedGbps > usage.capacityGbps;
   });
@@ -1084,10 +1185,12 @@ export function addCircuit(
   // Automatically provision the circuit VLAN on ingress & egress switch access + DWDM trunk ports
   const updatedSites = state.sites.map((site) => {
     if (site.id !== input.sourceSiteId && site.id !== input.targetSiteId) return site;
+    if (site.rack) return site;
+    const access = accessPort(site);
     return {
       ...site,
-      ports: site.ports.map((port, idx) => {
-        const shouldTag = Boolean(port.dwdmChannelId) || idx === 0;
+      ports: site.ports.map((port) => {
+        const shouldTag = Boolean(port.dwdmChannelId) || port === access;
         if (!shouldTag || port.vlans.includes(vlan)) return port;
         return {
           ...port,
@@ -1098,12 +1201,14 @@ export function addCircuit(
   });
 
   const newCircuit: Circuit = {
-    id: `cir-custom-${Date.now().toString(36)}`,
+    id: 'cir-custom-' + (state.circuits.length + 1),
     name: input.name.trim() || `Circuito ${input.sourceSiteId.toUpperCase()} ↔ ${input.targetSiteId.toUpperCase()}`,
     client: input.client.trim() || 'Cliente Customizado',
     bandwidth: input.bandwidth,
     vlan,
     dwdmChannelId: input.dwdmChannelId,
+    sourceDevice: input.sourceDevice,
+    targetDevice: input.targetDevice,
     sourceSiteId: input.sourceSiteId,
     targetSiteId: input.targetSiteId,
     workingPath,

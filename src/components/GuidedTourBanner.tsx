@@ -34,7 +34,7 @@ const DIDACTIC_CHAPTERS: DidacticChapter[] = [
     id: 4,
     title: '4. Corte de Fibra e Comutação 1+1',
     summary:
-      'Quando uma torre ou cabo OPGW sofre rompimento (LOS), circuitos com proteção 1+1 comutam automaticamente em menos de 50 ms para a rota alternativa. Já circuitos sem proteção ficam fora do ar até o reparo físico.',
+      'Quando o OPGW rompe, os canais daquele trecho perdem sinal. Na proteção 1+1, o receptor seleciona a cópia da rota íntegra. Compare um corte em SP–Campinas com o duplo corte. Se as duas rotas falharem, o serviço para. Os 18 ms são ilustrativos.',
     highlightActionLabel: 'Simular Corte em SP ↔ CPS',
   },
   {
@@ -48,8 +48,32 @@ const DIDACTIC_CHAPTERS: DidacticChapter[] = [
     id: 6,
     title: '6. OLTs (GPON) e Roteadores L3/BGP',
     summary:
-      'Na borda de acesso, OLTs atendem dezenas de clientes via splitters ópticos (GPON/XGS-PON), entregam o tráfego nos Switches e sobem para Roteadores PE (OSPF/BGP) que fecham sessões IP sobre o transporte DWDM.',
+      'Na borda de acesso, OLTs FiberHome atendem dezenas de clientes via splitters ópticos (GPON/XGS-PON), entregam o tráfego nos switches DATACOM e sobem para Roteadores PE (OSPF/BGP) que fecham sessões IP sobre o transporte DWDM.',
     highlightActionLabel: 'Inspecionar OLT & Roteador',
+  },
+  {
+    id: 7,
+    title: '7. EDFA e Raman',
+    summary: 'Em 195 km, compare a perda com o ganho. Desative a amplificação, observe a proteção e restaure o modo híbrido. Uma margem positiva de potência ainda exige qualidade óptica suficiente.',
+    highlightActionLabel: 'Comparar em 195 km',
+  },
+  {
+    id: 8,
+    title: '8. BGP até o Norte',
+    summary: 'O mesmo prefixo chega a São Paulo por dois transportes. Com os atributos BGP empatados, mude o custo OSPF e observe a preferência. Rompa o transporte ativo e confira qual sessão sobrevive.',
+    highlightActionLabel: 'Abrir SP → Rio Branco',
+  },
+  {
+    id: 9,
+    title: '9. Diagnóstico DWDM',
+    summary: 'Compare a perda extra de 12 dB com o cenário nominal de 140 km. Confira RX, OSNR e circuitos associados. Abra o diagnóstico NOC no inspetor para decidir como investigar, corrigir e validar.',
+    highlightActionLabel: 'Investigar atenuação',
+  },
+  {
+    id: 10,
+    title: '10. PTT e CDN',
+    summary: 'O IX.br permite trocar tráfego com outras redes. No exemplo, 60% dos bytes já estão em cache no Acre. Desative o peering, depois o trânsito, e compare o tráfego no backbone e a entrega local.',
+    highlightActionLabel: 'Explorar IX.br e CDN',
   },
 ];
 

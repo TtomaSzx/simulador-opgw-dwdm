@@ -1,3 +1,6 @@
+import type { RackDevice } from './rack';
+import type { SwitchModel } from './equipment';
+
 export type LayerViewMode = 'all' | 'opgw' | 'dwdm' | 'circuits';
 
 export type LinkStatus = 'up' | 'degraded' | 'cut';
@@ -14,6 +17,9 @@ export interface SwitchPort {
   id: string;
   name: string;
   speed: '1G' | '10G' | '100G';
+  requestedSpeed?: SwitchPort['speed'];
+  oltUplink?: boolean;
+  useModelRate?: boolean;
   mode: SwitchPortMode;
   vlans: number[];
   status: PortStatus;
@@ -53,6 +59,8 @@ export interface RouterInterface {
 
 export interface BgpPeer {
   id: string;
+  transportId?: string;
+  disabled?: boolean;
   peerIp: string;
   peerSiteId: string;
   peerSiteName: string;
@@ -78,13 +86,19 @@ export interface SiteNode {
   x: number;
   y: number;
   opticalEquipment: string;
-  switchModel: string;
+  switchModel?: SwitchModel;
+  // Presence of a rack marks a user-defined POP, including an empty one.
+  rack?: RackDevice[];
   ports: SwitchPort[];
   olt?: OltDevice;
   router?: RouterDevice;
 }
 
+export type Amplification = 'none' | 'edfa' | 'raman' | 'hybrid';
+
 export interface OpgwLink {
+  amplification?: Amplification;
+  opticalFailure?: boolean;
   id: string;
   name: string;
   transmissionLine: string;
@@ -123,6 +137,9 @@ export interface ManeuverSession {
 }
 
 export interface Circuit {
+  sourceDevice?: string;
+  targetDevice?: string;
+  switchedTransit?: boolean;
   id: string;
   name: string;
   client: string;
@@ -149,7 +166,7 @@ export interface NetworkLogEntry {
   id: string;
   timestamp: string;
   severity: LogSeverity;
-  category: 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
+  category: 'POP' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
   message: string;
 }
 

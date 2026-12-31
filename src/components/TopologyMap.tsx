@@ -1,3 +1,4 @@
+import { rate, type Delivery } from '../engine/contentDelivery';
 import React from 'react';
 import type {
   Circuit,
@@ -9,6 +10,9 @@ import type {
 import { routeUsesLink } from '../engine/networkSimulation';
 
 interface TopologyMapProps {
+  onMove: (id: string, x: number, y: number) => void;
+  onAdd: () => void;
+  delivery?: Delivery;
   sites: SiteNode[];
   links: OpgwLink[];
   channels: DwdmChannel[];
@@ -24,6 +28,7 @@ interface TopologyMapProps {
 }
 
 export const TopologyMap: React.FC<TopologyMapProps> = ({
+  delivery, onMove, onAdd,
   sites,
   links,
   channels,
@@ -36,10 +41,17 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
   onSelectSite,
   onSelectLink,
 }) => {
+  const [expanded, setExpanded] = React.useState(false);
+  const drag = React.useRef<{ id: string; pointer: number; dx: number; dy: number } | null>(null);
+  const point = (event: React.PointerEvent<SVGGElement>) => {
+    const matrix = event.currentTarget.ownerSVGElement?.getScreenCTM();
+    return matrix && new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  };
   const siteMap = new Map(sites.map((s) => [s.id, s]));
   const channelMap = new Map(channels.map((c) => [c.id, c]));
   const selectedCircuit = circuits.find((c) => c.id === selectedCircuitId) ?? null;
 
+  const north = circuits.some(c => c.switchedTransit);
   const getPathPoints = (route: string[]): string => {
     return route
       .map((id) => siteMap.get(id))
@@ -52,6 +64,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
     <section className="card" aria-label="Topologia da Rede Óptica">
       <div className="card-header">
         <h2 className="card-title">Mapa de Topologia: OPGW · DWDM · Switches</h2>
+        {sites.length > 0 && <button className="btn btn-sm mobile-zoom" aria-pressed={expanded}
+          onClick={() => setExpanded(v => !v)}>{expanded ? 'Ajustar à tela' : 'Ampliar mapa'}</button>}
         <div className="segmented-control" role="tablist" aria-label="Camada de visualização">
           {(
             [
@@ -75,10 +89,14 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
         </div>
       </div>
 
-      <div className="topology-canvas-wrap">
+      {!sites.length ? <div className="empty-map">
+        <strong>Seu mapa está vazio</strong>
+        <span>Crie o primeiro POP e monte o rack equipamento por equipamento.</span>
+        <button className="btn btn-primary" onClick={onAdd}>Adicionar primeiro POP</button>
+      </div> : <div className="topology-canvas-wrap">
         <svg
           viewBox="0 0 900 420"
-          className="topology-svg"
+          className={'topology-svg' + (expanded ? ' expanded' : '')}
           role="img"
           aria-label="Diagrama interativo de enlaces OPGW, canais DWDM e subestações"
         >
@@ -87,6 +105,20 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
               <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#0f172a" floodOpacity="0.1" />
             </filter>
           </defs>
+
+          {delivery && <g textAnchor="middle" fontSize="13" fontWeight="650">
+            {[
+              { x: 110, name: delivery.upstream ?? 'Sem rota externa', value: delivery.remote },
+              { x: 790, name: 'Cache CDN · AC', value: delivery.local },
+            ].map(node => <g key={node.x} transform={'translate(' + node.x + ',64)'}>
+              <path d="M0 25 V102" stroke={node.value ? 'var(--status-ok)' : 'var(--border-strong)'}
+                strokeWidth="3" strokeDasharray={node.value ? undefined : '4 4'} />
+              <rect x="-75" y="-24" width="150" height="49" rx="9" fill="var(--bg-subtle)"
+                stroke={node.value ? 'var(--status-ok)' : 'var(--border-strong)'} />
+              <text y="-4" fill="var(--text-primary)">{node.name}</text>
+              <text y="14" fill="var(--text-secondary)">{rate(node.value)} Gb/s</text>
+            </g>)}
+          </g>}
 
           {/* 1. Camada Física: Enlaces OPGW */}
           {links.map((link) => {
@@ -110,7 +142,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             );
 
             const strokeColor =
-              link.status === 'cut'
+              link.status === 'cut' || link.opticalFailure
                 ? '#dc2626'
                 : link.status === 'degraded'
                   ? '#d97706'
@@ -177,8 +209,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                         y2={to.y + ny * offset}
                         stroke={ch.color}
                         strokeWidth={layerMode === 'dwdm' ? 3 : 2}
-                        className="animated-traffic"
-                        opacity={0.95}
+                        className={north ? undefined : 'animated-traffic'}
+                        opacity={north ? 0.3 : 0.95}
                       />
                     );
                   })}
@@ -240,7 +272,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                             : '#0284c7'
                       }
                       strokeWidth="3.5"
-                      className="animated-traffic"
+                      strokeDasharray={delivery?.remote === 0 ? '5 6' : undefined}
+                      className={delivery?.remote === 0 ? undefined : 'animated-traffic'}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
@@ -265,9 +298,9 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 style={{ cursor: 'pointer' }}
               >
                 <rect
-                  x="-46"
+                  x="-51"
                   y="-11"
-                  width="92"
+                  width="102"
                   height="22"
                   rx="6"
                   fill={isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
@@ -283,7 +316,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="600"
                   fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-secondary)'}
                 >
-                  {link.distanceKm}km · {link.status === 'cut' ? 'LOS' : `${link.estimatedOsnrDb ?? 25}dB`}
+                  {link.distanceKm}km · {link.status === 'cut' ? 'LOS' : link.opticalFailure ? 'FALHA' : `${link.estimatedOsnrDb}dB`}
                 </text>
               </g>
             );
@@ -293,6 +326,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
           {sites.map((site) => {
             const isSelected = site.id === selectedSiteId;
             const hasDownPort =
+              site.rack?.some(d => !d.online || d.ports.some(p => !p.up)) ||
               site.ports.some((p) => p.status === 'down') ||
               Boolean(site.olt?.ports.some((p) => p.status === 'down')) ||
               Boolean(site.router?.interfaces.some((i) => i.status === 'down'));
@@ -307,15 +341,37 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 tabIndex={0}
                 aria-label={`Subestação ${site.name} (${site.shortCode})`}
                 transform={`translate(${site.x}, ${site.y})`}
+                onPointerDown={event => {
+                  if (!event.isPrimary || event.button !== 0) return;
+                  const pos = point(event);
+                  if (!pos) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  drag.current = { id: site.id, pointer: event.pointerId, dx: pos.x - site.x, dy: pos.y - site.y };
+                }}
+                onPointerMove={event => {
+                  const origin = drag.current;
+                  if (!origin || origin.id !== site.id || origin.pointer !== event.pointerId) return;
+                  const pos = point(event);
+                  if (pos) onMove(site.id, pos.x - origin.dx, pos.y - origin.dy);
+                }}
+                onLostPointerCapture={() => { drag.current = null; }}
                 onClick={() => onSelectSite(site.id)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+                  const delta: Record<string, number[]> = {
+                    ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10],
+                  };
+                  if (delta[e.key]) {
+                    e.preventDefault();
+                    const [dx, dy] = delta[e.key];
+                    onMove(site.id, site.x + dx, site.y + dy);
+                  } else if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     onSelectSite(site.id);
                   }
                 }}
-                style={{ cursor: 'pointer' }}
+                style={{ cursor: 'grab', touchAction: 'none', userSelect: 'none' }}
               >
+                <title>{site.name} · {site.rack ? site.rack.map(d => d.model).join(', ') || 'POP vazio' : site.switchModel}</title>
                 {isEndpointOfSelected && (
                   <circle
                     r="38"
@@ -348,7 +404,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   x="0"
                   y="-5"
                   textAnchor="middle"
-                  fontSize="13"
+                  fontSize={site.shortCode.length > 5 ? 11 : 13}
                   fontWeight="700"
                   fontFamily="var(--font-mono)"
                   fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-primary)'}
@@ -364,7 +420,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="600"
                   fill={isSelected ? 'var(--node-selected-sub)' : 'var(--text-muted)'}
                 >
-                  {site.olt ? 'OLT · L3' : site.router ? 'PE L3' : site.substationVoltage ?? 'POP'}
+                  {site.rack ? site.rack.length ? site.rack.length + ' equip.' : 'POP vazio' : site.switchModel}
                 </text>
 
                 {/* Site Name below */}
@@ -376,15 +432,21 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="700"
                   fill="var(--text-primary)"
                 >
-                  {site.name}
+                  {site.name.length > 17 ? site.name.slice(0, 16) + '…' : site.name}
                 </text>
+                {site.rack && site.rack.length > 0 && <text x="0" y={isEndpointOfSelected ? 68 : 57}
+                  textAnchor="middle" fontSize="10.5" fontWeight="600" fill="var(--accent-primary)">
+                  {[...new Set(site.rack.map(d => ({ switch: 'SW', olt: 'OLT', router: 'L3', optical: 'DWDM' })[d.kind]))].join(' · ')}
+                </text>}
+                {site.olt && <text x={site.id === 'cps' ? -16 : 0} y={isEndpointOfSelected ? 67 : 56} textAnchor="middle"
+                  fontSize="10" fill="var(--text-secondary)">OLT FiberHome</text>}
               </g>
             );
           })}
         </svg>
-      </div>
+      </div>}
 
-      <div className="topology-legend">
+      {sites.length > 0 && <div className="topology-legend">
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#059669' }} />
           OPGW Íntegro
@@ -395,20 +457,20 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
         </span>
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#dc2626' }} />
-          Fibra Rompida (LOS)
+          Corte (×) ou falha óptica
         </span>
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#0284c7' }} />
-          Tráfego Ativo / λ DWDM
+          {north ? 'Rota IP preferida' : 'Tráfego Ativo / λ DWDM'}
         </span>
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#4f46e5' }} />
           Manobra Ativa
         </span>
         <span style={{ marginLeft: 'auto', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-          Clique em qualquer enlace OPGW ou subestação para inspecionar e simular falhas.
+          Arraste um POP ou use as setas para movê-lo. Selecione um enlace para inspecionar o OSNR em dB.
         </span>
-      </div>
+      </div>}
     </section>
   );
 };
