@@ -1,3 +1,4 @@
+import { rate, type Delivery } from '../engine/contentDelivery';
 import React from 'react';
 import type {
   Circuit,
@@ -9,6 +10,7 @@ import type {
 import { routeUsesLink } from '../engine/networkSimulation';
 
 interface TopologyMapProps {
+  delivery?: Delivery;
   sites: SiteNode[];
   links: OpgwLink[];
   channels: DwdmChannel[];
@@ -24,6 +26,7 @@ interface TopologyMapProps {
 }
 
 export const TopologyMap: React.FC<TopologyMapProps> = ({
+  delivery,
   sites,
   links,
   channels,
@@ -40,6 +43,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
   const channelMap = new Map(channels.map((c) => [c.id, c]));
   const selectedCircuit = circuits.find((c) => c.id === selectedCircuitId) ?? null;
 
+  const north = circuits.some(c => c.switchedTransit);
   const getPathPoints = (route: string[]): string => {
     return route
       .map((id) => siteMap.get(id))
@@ -88,6 +92,20 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             </filter>
           </defs>
 
+          {delivery && <g textAnchor="middle" fontSize="13" fontWeight="650">
+            {[
+              { x: 110, name: delivery.upstream ?? 'Sem rota externa', value: delivery.remote },
+              { x: 790, name: 'Cache CDN · AC', value: delivery.local },
+            ].map(node => <g key={node.x} transform={'translate(' + node.x + ',64)'}>
+              <path d="M0 25 V102" stroke={node.value ? 'var(--status-ok)' : 'var(--border-strong)'}
+                strokeWidth="3" strokeDasharray={node.value ? undefined : '4 4'} />
+              <rect x="-75" y="-24" width="150" height="49" rx="9" fill="var(--bg-subtle)"
+                stroke={node.value ? 'var(--status-ok)' : 'var(--border-strong)'} />
+              <text y="-4" fill="var(--text-primary)">{node.name}</text>
+              <text y="14" fill="var(--text-secondary)">{rate(node.value)} Gb/s</text>
+            </g>)}
+          </g>}
+
           {/* 1. Camada Física: Enlaces OPGW */}
           {links.map((link) => {
             const from = siteMap.get(link.from);
@@ -110,7 +128,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             );
 
             const strokeColor =
-              link.status === 'cut'
+              link.status === 'cut' || link.opticalFailure
                 ? '#dc2626'
                 : link.status === 'degraded'
                   ? '#d97706'
@@ -177,8 +195,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                         y2={to.y + ny * offset}
                         stroke={ch.color}
                         strokeWidth={layerMode === 'dwdm' ? 3 : 2}
-                        className="animated-traffic"
-                        opacity={0.95}
+                        className={north ? undefined : 'animated-traffic'}
+                        opacity={north ? 0.3 : 0.95}
                       />
                     );
                   })}
@@ -240,7 +258,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                             : '#0284c7'
                       }
                       strokeWidth="3.5"
-                      className="animated-traffic"
+                      strokeDasharray={delivery?.remote === 0 ? '5 6' : undefined}
+                      className={delivery?.remote === 0 ? undefined : 'animated-traffic'}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
@@ -265,9 +284,9 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 style={{ cursor: 'pointer' }}
               >
                 <rect
-                  x="-46"
+                  x="-51"
                   y="-11"
-                  width="92"
+                  width="102"
                   height="22"
                   rx="6"
                   fill={isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
@@ -283,7 +302,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="600"
                   fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-secondary)'}
                 >
-                  {link.distanceKm}km · {link.status === 'cut' ? 'LOS' : `${link.estimatedOsnrDb ?? 25}dB`}
+                  {link.distanceKm}km · {link.status === 'cut' ? 'LOS' : link.opticalFailure ? 'FALHA' : `${link.estimatedOsnrDb}dB`}
                 </text>
               </g>
             );
@@ -364,7 +383,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="600"
                   fill={isSelected ? 'var(--node-selected-sub)' : 'var(--text-muted)'}
                 >
-                  {site.olt ? 'OLT · L3' : site.router ? 'PE L3' : site.substationVoltage ?? 'POP'}
+                  {site.switchModel}
                 </text>
 
                 {/* Site Name below */}
@@ -378,6 +397,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 >
                   {site.name}
                 </text>
+                {site.olt && <text x={site.id === 'cps' ? -16 : 0} y={isEndpointOfSelected ? 67 : 56} textAnchor="middle"
+                  fontSize="10" fill="var(--text-secondary)">OLT FiberHome</text>}
               </g>
             );
           })}
@@ -395,18 +416,18 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
         </span>
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#dc2626' }} />
-          Fibra Rompida (LOS)
+          Corte (×) ou falha óptica
         </span>
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#0284c7' }} />
-          Tráfego Ativo / λ DWDM
+          {north ? 'Rota IP preferida' : 'Tráfego Ativo / λ DWDM'}
         </span>
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#4f46e5' }} />
           Manobra Ativa
         </span>
         <span style={{ marginLeft: 'auto', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-          Clique em qualquer enlace OPGW ou subestação para inspecionar e simular falhas.
+          Rótulos em dB indicam OSNR estimado. Selecione um enlace ou um POP para inspecionar.
         </span>
       </div>
     </section>

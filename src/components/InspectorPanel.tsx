@@ -1,3 +1,7 @@
+import { OpticalLab } from './OpticalLab';
+import { FiberPanel, SwitchPanel } from './EquipmentPanel';
+import type { SwitchModel } from '../engine/equipment';
+import type { Amplification } from '../engine/types';
 import React, { useState } from 'react';
 import {
   Activity,
@@ -29,6 +33,10 @@ import {
 export type InspectorTab = 'circuits' | 'optical' | 'switches' | 'olt_router';
 
 interface InspectorPanelProps {
+  north: boolean;
+  peeringPanel: React.ReactNode;
+  onSwitchModel: (id: string, model: SwitchModel) => void;
+  onAmplification: (id: string, mode: Amplification) => void;
   activeTab: InspectorTab;
   onChangeTab: (tab: InspectorTab) => void;
   sites: SiteNode[];
@@ -56,6 +64,7 @@ interface InspectorPanelProps {
 const KNOWN_VLANS = [102, 205, 301, 410, 510];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  north, peeringPanel, onSwitchModel, onAmplification,
   activeTab,
   onChangeTab,
   sites,
@@ -103,6 +112,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const selectedSite = sites.find((s) => s.id === selectedSiteId) ?? sites[0];
   const channelMap = new Map(channels.map((c) => [c.id, c]));
   const siteMap = new Map(sites.map((s) => [s.id, s]));
+
+  const inspectCircuit = (circuit: Circuit) => {
+    if (!north) return onSelectCircuit(circuit.id);
+    const firstLink = links.find(l => l.from === circuit.sourceSiteId && l.to === circuit.workingPath[1]);
+    if (firstLink) onSelectLink(firstLink.id);
+  };
 
   const formatRoute = (route: string[]) =>
     route.map((id) => siteMap.get(id)?.shortCode ?? id).join(' → ');
@@ -152,9 +167,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </button>
       </div>
 
-      <div className="inspector-body">
+      <div className="inspector-body" key={activeTab}>
         {activeTab === 'circuits' && (
           <>
+            {peeringPanel}
+            {north ? <p className="item-sub">Os dois circuitos são fixos. O destaque indica o transporte escolhido pelo BGP em São Paulo. Ajuste os custos no painel do mapa.</p> :
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                 Selecione um circuito para destacar ou manobrar.
@@ -171,7 +188,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {!showNewCircuit && <Plus size={13} />}
                 {showNewCircuit ? 'Fechar' : 'Novo Circuito'}
               </button>
-            </div>
+            </div>}
 
             {showNewCircuit && (
               <form
@@ -330,7 +347,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 circuit.activePath === 'working'
                   ? circuit.downReason
                     ? { cls: 'badge-warn', text: 'Ativo (Atenuação)' }
-                    : { cls: 'badge-ok', text: 'Ativo (Principal)' }
+                    : { cls: 'badge-ok', text: north ? 'Transporte UP' : 'Ativo (Principal)' }
                   : circuit.activePath === 'protection'
                     ? { cls: 'badge-warn', text: `Proteção 1+1 (~${circuit.switchoverTimeMs ?? 18}ms)` }
                     : circuit.activePath === 'maneuver'
@@ -344,11 +361,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   role="button"
                   tabIndex={0}
                   aria-pressed={isSelected}
-                  onClick={() => onSelectCircuit(circuit.id)}
+                  onClick={() => inspectCircuit(circuit)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onSelectCircuit(circuit.id);
+                      inspectCircuit(circuit);
                     }
                   }}
                   style={{ cursor: 'pointer' }}
@@ -374,7 +391,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </span>
                     )}
                     <span className="badge badge-neutral">
-                      {circuit.protectionType === '1+1' ? 'Proteção 1+1' : 'Sem Proteção'}
+                      {circuit.protectionType === '1+1' ? 'Proteção 1+1' : 'Sem 1+1'}
                     </span>
                   </div>
 
@@ -417,7 +434,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </div>
                   )}
 
-                  <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+                  {!north && <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
@@ -430,7 +447,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <Network size={13} />
                       Manobrar Transporte
                     </button>
-                  </div>
+                  </div>}
                 </div>
               );
             })}
@@ -460,25 +477,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
                 <span
                   className={`badge ${
-                    selectedLink.status === 'up'
+                    selectedLink.opticalFailure ? 'badge-crit' : selectedLink.status === 'up'
                       ? 'badge-ok'
                       : selectedLink.status === 'degraded'
                         ? 'badge-warn'
                         : 'badge-crit'
                   }`}
                 >
-                  {selectedLink.status === 'up'
+                  {selectedLink.opticalFailure ? 'Falha óptica' : selectedLink.status === 'up'
                     ? 'OPGW Íntegro'
                     : selectedLink.status === 'degraded'
-                      ? 'Atenuação Alta'
+                      ? 'Alerta óptico'
                       : 'Rompido (LOS)'}
                 </span>
               </div>
 
               <div className="meta-row mono">
                 <span>Distância: {selectedLink.distanceKm} km</span>
-                <span>Atenuação: {selectedLink.totalAttenuationDb} dB</span>
-                <span>OSNR: {selectedLink.estimatedOsnrDb} dB</span>
+                {selectedLink.status !== 'cut' && <>
+                  <span>Perda total: {selectedLink.totalAttenuationDb} dB</span>
+                  <span>OSNR: {selectedLink.estimatedOsnrDb} dB</span>
+                </>}
               </div>
 
               <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
@@ -494,7 +513,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <button
                   type="button"
                   className="btn btn-sm btn-warning"
-                  disabled={selectedLink.status === 'degraded' || selectedLink.status === 'cut'}
+                  disabled={selectedLink.extraAttenuationDb > 0 || selectedLink.status === 'cut'}
                   onClick={() => onSetLinkStatus(selectedLink.id, 'degraded')}
                 >
                   <AlertTriangle size={13} />
@@ -503,7 +522,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <button
                   type="button"
                   className="btn btn-sm btn-success"
-                  disabled={selectedLink.status === 'up'}
+                  disabled={selectedLink.status !== 'cut' && !selectedLink.extraAttenuationDb}
                   onClick={() => onSetLinkStatus(selectedLink.id, 'up')}
                 >
                   <Wrench size={13} />
@@ -512,12 +531,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
 
+            <OpticalLab link={selectedLink} links={links} circuits={circuits} onChange={onAmplification} />
             <div className="item-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <h3 className="item-title" style={{ margin: 0 }}>
                   Canais DWDM &amp; Capacidade
                 </h3>
-                <button
+                {!north && <button
                   type="button"
                   className="btn btn-sm"
                   style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
@@ -528,7 +548,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 >
                   {!showNewLink && <Plus size={12} />}
                   {showNewLink ? 'Fechar' : 'Novo Enlace'}
-                </button>
+                </button>}
               </div>
 
               {showNewLink && (
@@ -663,9 +683,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                         {selectedLink.status === 'cut' ? (
                           <span style={{ color: 'var(--status-crit)' }}>Sem portadora óptica (LOS)</span>
-                        ) : circuitsInChannel.length > 0 ? (
+                        ) : selectedLink.opticalFailure ? 'Fora do orçamento óptico' : circuitsInChannel.length > 0 ? (
                           <span>
-                            Transportando:{' '}
+                            {north ? 'Banda provisionada em ' : 'Transportando '}
                             <strong>{circuitsInChannel.map((c) => c.name).join(', ')}</strong>
                             {overloaded && (
                               <strong style={{ color: 'var(--status-crit)', marginLeft: 6 }}>
@@ -707,12 +727,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     {selectedSite.name} ({selectedSite.shortCode})
                   </h3>
                   <p className="item-sub">
-                    {selectedSite.switchModel} · {selectedSite.opticalEquipment}
+                    {selectedSite.opticalEquipment}
                   </p>
                 </div>
                 <span className="badge badge-info">{selectedSite.substationVoltage ?? 'POP'}</span>
               </div>
-              <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              <SwitchPanel site={selectedSite} changeModel={onSwitchModel} toggle={onTogglePortStatus} />
+              <p className="item-sub">
                 Desligue uma porta ou clique em uma VLAN abaixo para simular como erros de configuração L2 derrubam o circuito mesmo com o cabo OPGW íntegro.
               </p>
             </div>
@@ -743,7 +764,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     VLANs configuradas (clique para adicionar/remover):
                   </span>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {Array.from(new Set([...KNOWN_VLANS, ...port.vlans]))
+                    {Array.from(new Set([...(north ? [601, 602] : KNOWN_VLANS), ...port.vlans]))
                       .sort((a, b) => a - b)
                       .map((vlan) => {
                         const enabled = port.vlans.includes(vlan);
@@ -821,8 +842,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </h3>
                   <p className="item-sub">
                     {selectedSite.olt
-                      ? `Uplink para Switch: ${selectedSite.olt.uplinkSpeed} · Acesso GPON / XGS-PON`
-                      : 'Esta subestação atua apenas como nó de passagem/transporte.'}
+                      ? `Uplink de referência: ${selectedSite.olt.uplinkSpeed} · Acesso GPON / XGS-PON`
+                      : 'Sem acesso PON neste POP.'}
                   </p>
                 </div>
                 {selectedSite.olt && <span className="badge badge-info">OLT Óptica</span>}
@@ -830,6 +851,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               {selectedSite.olt && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                  {selectedSite.switchModel === 'DM 4360' && (
+                    <span className="item-sub">O perfil de 1G não comporta o uplink de referência de 10G.</span>
+                  )}
+                  <FiberPanel site={selectedSite} toggle={onToggleOltPortStatus} />
                   {selectedSite.olt.ports.map((p) => (
                     <div
                       key={p.id}
@@ -927,7 +952,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </div>
                       <div className="meta-row" style={{ alignItems: 'center' }}>
                         <span className="vlan-chip">VLAN {iface.vlan}</span>
-                        <span className="mono">OSPF Cost: {iface.ospfCost}</span>
+                        <span className="mono">Custo OSPF{north && selectedSite.id === 'rbr' ? ' de retorno' : ''}: {iface.ospfCost}</span>
                         <button
                           type="button"
                           className="btn btn-sm"

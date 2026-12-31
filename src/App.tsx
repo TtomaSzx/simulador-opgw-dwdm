@@ -1,7 +1,13 @@
+import { contentDelivery, initialPolicy, rate, type ContentPolicy } from './engine/contentDelivery';
+import { PeeringLab } from './components/PeeringLab';
+import { NorthLab } from './components/NorthLab';
+import { bestNorthRoute } from './engine/north';
+import './styles/lab.css';
 import { useEffect, useState } from 'react';
 import { BookOpen, Moon, Network, RotateCcw, Sun } from 'lucide-react';
 import { createInitialNetworkState } from './engine/initialTopology';
 import {
+  createLogEntry,
   addCircuit,
   addOpgwLink,
   adjustRouterOspfCost,
@@ -11,16 +17,20 @@ import {
   getAvailableRoutesForCircuit,
   recalculateNetworkState,
   setLinkStatus,
+  setAmplification,
+  setSwitchModel,
   startManeuver,
   toggleOltPortStatus,
   togglePortVlan,
   toggleRouterInterfaceStatus,
   toggleSwitchPortStatus,
+  toggleTransportSession,
   type AddCircuitInput,
   type AddOpgwLinkInput,
 } from './engine/networkSimulation';
 import {
   applyPresetScenario,
+  PRESET_SCENARIOS,
   type PresetScenario,
   type ScenarioId,
 } from './engine/scenarios';
@@ -63,13 +73,35 @@ export function App() {
   const [tourChapter, setTourChapter] = useState<number>(1);
   const [activeScenarioId, setActiveScenarioId] = useState<ScenarioId | null>(null);
 
+  const north = activeScenarioId === 'north' || activeScenarioId === 'peering';
+  const [policy, setPolicy] = useState(() => initialPolicy(false));
+  const flow = contentDelivery(network, policy);
+  const handlePolicy = (patch: Partial<ContentPolicy>) => {
+    const next = { ...policy, ...patch };
+    setPolicy(next);
+    const result = contentDelivery(network, next);
+    const entry = createLogEntry(result.lost ? 'warning' : 'info', 'ROTEADOR',
+      'Origem via ' + (result.upstream ?? 'nenhuma rota') + ' · cache ' + rate(result.local) +
+      ' Gb/s · backbone ' + rate(result.remote) + ' Gb/s · sem entrega ' + rate(result.lost) + ' Gb/s.');
+    setNetwork(prev => ({ ...prev, logs: [entry, ...prev.logs].slice(0, 60) }));
+  };
+  const best = bestNorthRoute(network);
   const activeCircuitsCount = network.circuits.filter((c) => c.activePath !== 'down').length;
   const switchedCount = network.circuits.filter((c) => c.activePath === 'protection').length;
   const healthyLinksCount = network.links.filter((l) => l.status === 'up').length;
 
+  const showPeering = () => {
+    setInspectorTab('circuits');
+    requestAnimationFrame(() => {
+      document.querySelector('.inspector-body')?.scrollTo(0, 0);
+      document.querySelector('.inspector-card')?.scrollIntoView({ block: 'nearest' });
+    });
+  };
+
   const handleReset = () => {
     setNetwork(recalculateNetworkState(createInitialNetworkState()));
     setLayerMode('all');
+    setInspectorTab('circuits');
     setSelectedCircuitId('cir-banco');
     setSelectedLinkId('opgw-sp-cps');
     setSelectedSiteId('sp');
@@ -77,12 +109,13 @@ export function App() {
   };
 
   const handleRunScenario = (scenario: PresetScenario) => {
+    setPolicy(initialPolicy(scenario.id === 'peering'));
     setNetwork(applyPresetScenario(scenario.id));
     setActiveScenarioId(scenario.id);
     setLayerMode('all');
     setInspectorTab(scenario.focusTab);
-    if (scenario.focusSiteId) setSelectedSiteId(scenario.focusSiteId);
-    if (scenario.focusLinkId) setSelectedLinkId(scenario.focusLinkId);
+    setSelectedSiteId(scenario.focusSiteId ?? 'sp');
+    setSelectedLinkId(scenario.focusLinkId ?? 'opgw-sp-cps');
     if (scenario.focusCircuitId) setSelectedCircuitId(scenario.focusCircuitId);
   };
 
@@ -130,6 +163,15 @@ export function App() {
   };
 
   const handleRunChapterDemo = (chapterId: number) => {
+    const chapterScenarios: Partial<Record<number, ScenarioId>> = {
+      4: 'single_cut', 7: 'hybrid', 8: 'north', 9: 'fiber_attenuation', 10: 'peering',
+    };
+    const demo = PRESET_SCENARIOS.find(s => s.id === chapterScenarios[chapterId]);
+    if (demo) {
+      handleRunScenario(demo);
+      return;
+    }
+    if (north || chapterId === 5) handleReset();
     if (chapterId === 1) {
       setLayerMode('opgw');
       setInspectorTab('optical');
@@ -143,11 +185,6 @@ export function App() {
       setInspectorTab('switches');
       setSelectedSiteId('sp');
       setSelectedCircuitId('cir-banco');
-    } else if (chapterId === 4) {
-      setLayerMode('all');
-      setInspectorTab('circuits');
-      setSelectedCircuitId('cir-banco');
-      setNetwork((prev) => setLinkStatus(prev, 'opgw-sp-cps', 'cut'));
     } else if (chapterId === 5) {
       const fresh = recalculateNetworkState(createInitialNetworkState());
       setNetwork(
@@ -179,7 +216,7 @@ export function App() {
           <div>
             <h1 className="brand-title">Simulador de Transporte Óptico &amp; Dados</h1>
             <p className="brand-subtitle">
-              OPGW · DWDM · Switches · OLTs GPON · Roteadores L3/BGP
+              OPGW · DWDM · DATACOM · FiberHome · EDFA/Raman · BGP
             </p>
           </div>
         </div>
@@ -245,7 +282,15 @@ export function App() {
             activeScenarioId={activeScenarioId}
             onRunScenario={handleRunScenario}
           />
+          {north && <NorthLab state={network} flow={flow} showPolicy={showPeering}
+            toggleSession={id => setNetwork(prev => toggleTransportSession(prev, id))}
+            adjust={(id, delta) => setNetwork(prev => adjustRouterOspfCost(prev, 'sp', id, delta))}
+            fault={(id, cut) => {
+              handleSelectLink(id);
+              setNetwork(prev => setLinkStatus(prev, id, cut ? 'cut' : 'up'));
+            }} />}
           <TopologyMap
+            delivery={north ? flow : undefined}
             sites={network.sites}
             links={network.links}
             channels={network.channels}
@@ -254,14 +299,14 @@ export function App() {
             onChangeLayerMode={setLayerMode}
             selectedSiteId={selectedSiteId}
             selectedLinkId={selectedLinkId}
-            selectedCircuitId={selectedCircuitId}
+            selectedCircuitId={north ? best?.id ?? null : selectedCircuitId}
             onSelectSite={handleSelectSite}
             onSelectLink={handleSelectLink}
             onSelectCircuit={setSelectedCircuitId}
           />
 
-          <div className="bottom-grid">
-            <ManeuverPanel
+          <div className={north ? 'log-wrap' : 'bottom-grid'}>
+            {!north && <ManeuverPanel
               state={network}
               selectedCircuitId={selectedCircuitId}
               onSelectCircuit={setSelectedCircuitId}
@@ -270,12 +315,17 @@ export function App() {
               }
               onAdvanceStep={() => setNetwork((prev) => advanceManeuverStep(prev))}
               onCancelManeuver={() => setNetwork((prev) => cancelManeuver(prev))}
-            />
+            />}
             <EventLog logs={network.logs} />
           </div>
         </div>
 
         <InspectorPanel
+          key={activeScenarioId ?? 'default'}
+          north={north}
+          peeringPanel={north && <PeeringLab policy={policy} flow={flow} change={handlePolicy} />}
+          onSwitchModel={(id, model) => setNetwork(prev => setSwitchModel(prev, id, model))}
+          onAmplification={(id, mode) => setNetwork(prev => setAmplification(prev, id, mode))}
           activeTab={inspectorTab}
           onChangeTab={setInspectorTab}
           sites={network.sites}
@@ -284,7 +334,7 @@ export function App() {
           circuits={network.circuits}
           selectedSiteId={selectedSiteId}
           selectedLinkId={selectedLinkId}
-          selectedCircuitId={selectedCircuitId}
+          selectedCircuitId={north ? best?.id ?? null : selectedCircuitId}
           onSelectCircuit={setSelectedCircuitId}
           onSelectLink={handleSelectLink}
           onSelectSite={setSelectedSiteId}

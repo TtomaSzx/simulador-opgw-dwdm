@@ -1,3 +1,8 @@
+import { equipSite, type SwitchModel } from './equipment';
+import { ampNames, calculateLinkMetrics } from './optics';
+import { bestNorthRoute } from './north';
+import type { Amplification } from './types';
+export { calculateLinkMetrics } from './optics';
 import type {
   Circuit,
   NetworkLogEntry,
@@ -48,27 +53,24 @@ export function routeUsesLink(route: string[], linkId: string, links: OpgwLink[]
   return getRouteLinks(route, links).some((l) => l.id === linkId);
 }
 
-export function calculateLinkMetrics(link: OpgwLink): OpgwLink {
-  const baseLoss = link.distanceKm * link.baseAttenuationDbPerKm;
-  const totalAttenuationDb = Number((baseLoss + link.extraAttenuationDb).toFixed(1));
-  // EDFA inline amplification compensates nominal span loss; ASE noise scales gently with distance
-  const ampStages = Math.floor(link.distanceKm / 100);
-  const estimatedOsnrDb =
-    link.status === 'cut'
-      ? 0
-      : Number(Math.max(8, 27.5 - ampStages * 0.9 - link.extraAttenuationDb * 0.85).toFixed(1));
+export function setAmplification(state: NetworkState, linkId: string, mode: Amplification) {
+  const link = state.links.find(l => l.id === linkId);
+  if (!link || link.status === 'cut' || mode === link.amplification) return state;
+  return recalculateNetworkState({
+    ...state,
+    links: state.links.map(l => l.id === linkId ? { ...l, amplification: mode } : l),
+    logs: [createLogEntry('info', 'DWDM', link.name + ' · ' + ampNames[mode]), ...state.logs],
+  });
+}
 
-  let status = link.status;
-  if (status !== 'cut') {
-    status = link.extraAttenuationDb >= 8 || estimatedOsnrDb < 16 ? 'degraded' : 'up';
-  }
-
-  return {
-    ...link,
-    status,
-    totalAttenuationDb,
-    estimatedOsnrDb,
-  };
+export function setSwitchModel(state: NetworkState, siteId: string, model: SwitchModel) {
+  const site = state.sites.find(s => s.id === siteId);
+  if (!site || site.switchModel === model) return state;
+  return recalculateNetworkState({
+    ...state,
+    sites: state.sites.map(s => s.id === siteId ? equipSite(s, model) : s),
+    logs: [createLogEntry('info', 'SWITCH', site.name + ' · DATACOM ' + model), ...state.logs],
+  });
 }
 
 export function calculateRouteLatencyMs(route: string[], links: OpgwLink[]): number {
@@ -80,7 +82,8 @@ export function calculateRouteLatencyMs(route: string[], links: OpgwLink[]): num
 
 export function checkSiteSwitchForCircuit(
   site: SiteNode,
-  vlan: number
+  vlan: number,
+  bandwidth: Circuit['bandwidth'] = '1G'
 ): { ok: boolean; reason?: string } {
   const matchingPorts = site.ports.filter((p) => p.vlans.includes(vlan));
   if (matchingPorts.length === 0) {
@@ -105,6 +108,13 @@ export function checkSiteSwitchForCircuit(
       ok: false,
       reason: `Uplink Trunk para DWDM (VLAN ${vlan}) indisponível em ${site.name}.`,
     };
+  }
+
+  const compatible = matchingPorts.filter(p =>
+    p.status === 'up' && bandwidthToGbps(p.speed) >= bandwidthToGbps(bandwidth));
+  if (!compatible.some(p => p.dwdmChannelId) || !compatible.some(p => !p.dwdmChannelId)) {
+    return { ok: false, reason: site.name + ' · DATACOM ' + site.switchModel +
+      ' sem par de portas compatível com ' + bandwidth + ' na VLAN ' + vlan + '.' };
   }
 
   // Check OLT PON ports if this VLAN is an OLT service VLAN
@@ -166,10 +176,25 @@ export function checkRouteHealth(
       return { ok: false, reason: `Rompimento de fibra em ${link.name} (LOS).` };
     }
     const evaluated = calculateLinkMetrics(link);
+    if (evaluated.opticalFailure) {
+      return { ok: false, reason: 'Sinal fora do limite de RX ou OSNR em ' + link.name + '.' };
+    }
     if (evaluated.status === 'degraded') {
       degradedWarnings.push(
         `Atenuação elevada em ${link.name} (OSNR estimado: ${evaluated.estimatedOsnrDb} dB).`
       );
+    }
+  }
+
+  if (circuit.switchedTransit) {
+    for (const id of route.slice(1, -1)) {
+      const site = sites.find(s => s.id === id);
+      const ports = site?.ports.filter(p => p.status === 'up' && p.vlans.includes(circuit.vlan)
+        && bandwidthToGbps(p.speed) >= bandwidthToGbps(circuit.bandwidth));
+      if (!ports || ports.length < 2) {
+        return { ok: false, reason: 'Trânsito L2 indisponível em ' + site?.name +
+          ' · confira portas ' + circuit.bandwidth + ' e VLAN ' + circuit.vlan + '.' };
+      }
     }
   }
 
@@ -178,12 +203,12 @@ export function checkRouteHealth(
   const targetSite = sites.find((s) => s.id === circuit.targetSiteId);
 
   if (sourceSite) {
-    const srcCheck = checkSiteSwitchForCircuit(sourceSite, circuit.vlan);
+    const srcCheck = checkSiteSwitchForCircuit(sourceSite, circuit.vlan, circuit.bandwidth);
     if (!srcCheck.ok) return srcCheck;
   }
 
   if (targetSite) {
-    const dstCheck = checkSiteSwitchForCircuit(targetSite, circuit.vlan);
+    const dstCheck = checkSiteSwitchForCircuit(targetSite, circuit.vlan, circuit.bandwidth);
     if (!dstCheck.ok) return dstCheck;
   }
 
@@ -277,10 +302,11 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
     const hasLocalInterfaceUp = site.router.interfaces.some((i) => i.status === 'up');
     const updatedPeers = site.router.bgpPeers.map((peer) => {
       const peerReachable =
-        hasLocalInterfaceUp &&
+        !peer.disabled && hasLocalInterfaceUp &&
         updatedCircuits.some(
           (c) =>
             c.activePath !== 'down' &&
+            (!peer.transportId || peer.transportId === c.id) &&
             c.currentRoute.includes(site.id) &&
             c.currentRoute.includes(peer.peerSiteId)
         );
@@ -298,6 +324,13 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
     };
   });
 
+  const before = bestNorthRoute(state);
+  const after = bestNorthRoute({ ...state, sites: updatedSites, circuits: updatedCircuits });
+  if (before?.id !== after?.id) {
+    newLogs.unshift(createLogEntry(after ? 'info' : 'critical', 'ROTEADOR',
+      'BGP · 203.0.113.0/24 · ' + (before?.id ?? 'sem rota') + ' → ' +
+      (after ? after.circuit.name + ' (custo ' + after.cost + ')' : 'sem rota disponível')));
+  }
   return {
     ...state,
     sites: updatedSites,
@@ -307,13 +340,30 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
   };
 }
 
+export function toggleTransportSession(state: NetworkState, transportId: string) {
+  const session = state.sites.find(s => s.id === 'sp')?.router?.bgpPeers
+    .find(p => p.transportId === transportId);
+  if (!session) return state;
+  const disabled = !session.disabled;
+  const sites = state.sites.map(site => {
+    if (!site.router) return site;
+    const bgpPeers = site.router.bgpPeers.map(p =>
+      p.transportId === transportId ? { ...p, disabled } : p);
+    return { ...site, router: { ...site.router, bgpPeers } };
+  });
+  const message = 'Sessão iBGP ' + transportId + (disabled ? ' desativada' : ' habilitada') +
+    ' sem alteração na fibra.';
+  return recalculateNetworkState({ ...state, sites,
+    logs: [createLogEntry(disabled ? 'warning' : 'info', 'ROTEADOR', message), ...state.logs] });
+}
+
 export function setLinkStatus(
   state: NetworkState,
   linkId: string,
   status: OpgwLink['status']
 ): NetworkState {
   const target = state.links.find((l) => l.id === linkId);
-  if (!target) return state;
+  if (!target || (target.status === 'cut' && status === 'degraded')) return state;
 
   const extraAttenuationDb = status === 'degraded' ? 12 : status === 'up' ? 0 : target.extraAttenuationDb;
   const logMsg =
@@ -321,7 +371,7 @@ export function setLinkStatus(
       ? `Alarme LOS: rompimento simulado no cabo ${target.name} (${target.transmissionLine}).`
       : status === 'degraded'
         ? `Alerta óptico: atenuação elevada (+12 dB) em ${target.name}.`
-        : `Enlace ${target.name} reparado e operando com atenuação nominal.`;
+        : `Enlace ${target.name} com perda extra removida. Confira a margem óptica.`;
 
   const severity = status === 'cut' ? 'critical' : status === 'degraded' ? 'warning' : 'success';
 
@@ -842,7 +892,7 @@ export function findLowestCostPath(
   const unvisited = new Set<string>();
 
   for (const link of links) {
-    if (link.status === 'cut') continue;
+    if (link.status === 'cut' || link.opticalFailure) continue;
     if (options?.excludedLinkIds?.has(link.id)) continue;
     unvisited.add(link.from);
     unvisited.add(link.to);
@@ -868,7 +918,7 @@ export function findLowestCostPath(
     unvisited.delete(current);
 
     for (const link of links) {
-      if (link.status === 'cut') continue;
+      if (link.status === 'cut' || link.opticalFailure) continue;
       if (options?.excludedLinkIds?.has(link.id)) continue;
       const neighbor =
         link.from === current ? link.to : link.to === current ? link.from : null;
@@ -931,7 +981,7 @@ export function adjustRouterOspfCost(
   ];
 
   const updatedCircuits = state.circuits.map((circuit) => {
-    if (circuit.vlan !== iface.vlan) return circuit;
+    if (circuit.switchedTransit || circuit.vlan !== iface.vlan) return circuit;
     // Build dynamic link penalty derived from OSPF cost difference relative to baseline 10
     const linkExtraCost = new Map<string, number>();
     for (const link of state.links) {
@@ -1084,10 +1134,11 @@ export function addCircuit(
   // Automatically provision the circuit VLAN on ingress & egress switch access + DWDM trunk ports
   const updatedSites = state.sites.map((site) => {
     if (site.id !== input.sourceSiteId && site.id !== input.targetSiteId) return site;
+    const access = site.ports.find(p => !p.dwdmChannelId && bandwidthToGbps(p.speed) >= requestedGbps);
     return {
       ...site,
-      ports: site.ports.map((port, idx) => {
-        const shouldTag = Boolean(port.dwdmChannelId) || idx === 0;
+      ports: site.ports.map((port) => {
+        const shouldTag = Boolean(port.dwdmChannelId) || port === access;
         if (!shouldTag || port.vlans.includes(vlan)) return port;
         return {
           ...port,
