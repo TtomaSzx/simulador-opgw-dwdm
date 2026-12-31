@@ -1,5 +1,5 @@
-import { TopologyBar, TopologyDialog } from './components/TopologyEditor';
-import { addEquipment, blankTopology, moveSite, type EquipmentInput } from './engine/topologyEditor';
+import { TopologyBar, TopologyDialog, type EditorMode, type EditorRequest } from './components/TopologyEditor';
+import { addEquipment, blankTopology, moveSite, updateRack, type RackAction } from './engine/topologyEditor';
 import { contentDelivery, initialPolicy, rate, type ContentPolicy } from './engine/contentDelivery';
 import { PeeringLab } from './components/PeeringLab';
 import { NorthLab } from './components/NorthLab';
@@ -79,7 +79,7 @@ export function App() {
 
   const north = activeScenarioId === 'north' || activeScenarioId === 'peering';
   const [policy, setPolicy] = useState(() => initialPolicy(false));
-  const [editor, setEditor] = useState<'map' | 'equipment' | null>(null);
+  const [editor, setEditor] = useState<EditorMode | null>(null);
   const [mapName, setMapName] = useState(demoName);
   const custom = mapName !== demoName;
   const snapshot = { network, policy, activeScenarioId, layerMode, inspectorTab,
@@ -102,25 +102,44 @@ export function App() {
     setTourOpen(next.tourOpen);
   };
 
-  const createMapOrEquipment = (target: string, input?: EquipmentInput) => {
-    const fresh = target !== mapName;
-    const base = fresh ? blankTopology() : network;
-    const result = input ? addEquipment(base, input) : { state: base };
-    if (result.error) return result.error;
-    const siteId = result.site?.id ?? '';
-    const tab = result.site?.olt ? 'olt_router' : 'switches';
+  const changeRack = (id: string, action: RackAction) => {
+    const result = updateRack(network, id, action);
+    if (!result.error) setNetwork(result.state);
+    return result.error;
+  };
+
+  const createMapOrEquipment = ({ map, pop, siteId, device }: EditorRequest) => {
+    const fresh = map !== mapName;
+    let next = fresh ? blankTopology() : network;
+    if (pop) {
+      const result = addEquipment(next, pop);
+      if (result.error) return result.error;
+      siteId = result.site?.id;
+      next = result.state;
+    }
+    if (device && siteId) {
+      const result = updateRack(next, siteId, { type: 'install', spec: device });
+      if (result.error) return result.error;
+      next = result.state;
+    }
     if (fresh) {
-      switchMap(target, {
-        network: result.state, policy: initialPolicy(false), activeScenarioId: null,
-        layerMode: 'all', inspectorTab: tab, selectedSiteId: siteId, selectedLinkId: '',
+      switchMap(map, {
+        network: next, policy: initialPolicy(false), activeScenarioId: null,
+        layerMode: 'all', inspectorTab: 'switches', selectedSiteId: siteId ?? '', selectedLinkId: '',
         selectedCircuitId: null, tourOpen: false,
       });
     } else {
-      setNetwork(result.state);
-      setSelectedSiteId(siteId);
-      setInspectorTab(tab);
+      setNetwork(next);
+      setSelectedSiteId(siteId ?? '');
+      setInspectorTab('switches');
       setTourOpen(false);
     }
+    requestAnimationFrame(() => {
+      document.querySelector('.inspector-body')?.scrollTo(0, 0);
+      if (siteId && window.innerWidth <= 1120) {
+        document.querySelector('.inspector-card')?.scrollIntoView({ block: 'start' });
+      }
+    });
     return undefined;
   };
 
@@ -190,7 +209,7 @@ export function App() {
 
   const handleSelectSite = (siteId: string) => {
     setSelectedSiteId(siteId);
-    if (inspectorTab !== 'switches' && inspectorTab !== 'olt_router') {
+    if (network.sites.find(s => s.id === siteId)?.rack || inspectorTab !== 'olt_router') {
       setInspectorTab('switches');
     }
   };
@@ -270,7 +289,7 @@ export function App() {
           <div>
             <h1 className="brand-title">Simulador de Transporte Óptico &amp; Dados</h1>
             <p className="brand-subtitle">
-              OPGW · DWDM · DATACOM · FiberHome · EDFA/Raman · BGP
+              OPGW · DWDM · Editor de POPs · FiberHome · DATACOM · BGP
             </p>
           </div>
         </div>
@@ -324,7 +343,7 @@ export function App() {
       </header>
 
       <TopologyBar current={mapName} names={names} onSwitch={switchMap} onOpen={setEditor} />
-      {editor && <TopologyDialog current={mapName} names={names} equipment={editor === 'equipment'}
+      {editor && <TopologyDialog current={mapName} names={names} mode={editor} sites={network.sites} selected={selectedSiteId}
         close={() => setEditor(null)} onCreate={createMapOrEquipment} />}
 
       {tourOpen && (
@@ -352,7 +371,7 @@ export function App() {
           <TopologyMap
             key={mapName}
             onMove={(id, x, y) => setNetwork(prev => moveSite(prev, id, x, y))}
-            onAdd={() => setEditor('equipment')}
+            onAdd={() => setEditor('pop')}
             delivery={north ? flow : undefined}
             sites={network.sites}
             links={network.links}
@@ -385,6 +404,9 @@ export function App() {
 
         <InspectorPanel
           key={JSON.stringify([mapName, activeScenarioId, network.sites.length])}
+          custom={custom}
+          onAddPop={() => setEditor('pop')}
+          onRack={changeRack}
           onAddEquipment={() => setEditor('equipment')}
           north={north}
           peeringPanel={north && <PeeringLab policy={policy} flow={flow} change={handlePolicy} />}

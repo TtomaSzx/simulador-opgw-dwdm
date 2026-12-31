@@ -8,6 +8,7 @@ interface Props {
 }
 
 export function SwitchPanel({ site, changeModel, toggle }: Props) {
+  if (!site.switchModel) return null;
   const profile = profiles[site.switchModel];
   return <div className="lab">
     <label className="lab-row">

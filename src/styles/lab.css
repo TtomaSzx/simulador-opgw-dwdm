@@ -144,3 +144,16 @@
   .topology-svg.expanded { min-width: 780px; }
   .mobile-zoom { display: inline-flex; }
 }
+.tabs-bar.custom-tabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.topology-bar .start-map { padding: 10px 16px; font-size: .9rem; }
+.topology-bar label { margin-left: 10px; }
+.pop-rack .rack strong { max-width: 100%; }
+.pop-rack strong svg { vertical-align: middle; margin-right: 4px; }
+.pop-rack .rack button { font-size: .7rem; }
+.pop-rack .text-input { display: block; margin-top: 4px; }
+.pop-rack section, .pop-rack article { min-width: 0; }
+.topology-dialog { max-height: 92dvh; overflow-y: auto; }
+@media(max-width:640px) {
+  .topology-bar .start-map { flex-basis: 100%; justify-content: center; }
+  .topology-bar label { margin-left: 0; }
+}

@@ -1,3 +1,4 @@
+import { rackIssue } from './rack';
 import { equipSite, type SwitchModel } from './equipment';
 import { ampNames, calculateLinkMetrics } from './optics';
 import { bestNorthRoute } from './north';
@@ -202,16 +203,24 @@ export function checkRouteHealth(
     }
   }
 
+  for (const site of sites) {
+    if (!site.rack || !route.includes(site.id)) continue;
+    const from = site.id === circuit.sourceSiteId;
+    const to = site.id === circuit.targetSiteId;
+    const error = rackIssue(site, from ? circuit.sourceDevice : circuit.targetDevice, circuit.vlan,
+      bandwidthToGbps(circuit.bandwidth), !from && !to);
+    if (error) return { ok: false, reason: error };
+  }
   // Check L2 Switch ports and VLANs at ingress and egress sites
   const sourceSite = sites.find((s) => s.id === circuit.sourceSiteId);
   const targetSite = sites.find((s) => s.id === circuit.targetSiteId);
 
-  if (sourceSite) {
+  if (sourceSite && !sourceSite.rack) {
     const srcCheck = checkSiteSwitchForCircuit(sourceSite, circuit.vlan, circuit.bandwidth);
     if (!srcCheck.ok) return srcCheck;
   }
 
-  if (targetSite) {
+  if (targetSite && !targetSite.rack) {
     const dstCheck = checkSiteSwitchForCircuit(targetSite, circuit.vlan, circuit.bandwidth);
     if (!dstCheck.ok) return dstCheck;
   }
@@ -1098,6 +1107,8 @@ export function addOpgwLink(
 }
 
 export interface AddCircuitInput {
+  sourceDevice?: string;
+  targetDevice?: string;
   name: string;
   client: string;
   sourceSiteId: string;
@@ -1120,15 +1131,20 @@ export function addCircuit(
     return { state, error: 'VLAN deve estar entre 1 e 4094.' };
   }
 
-  const workingPath = findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links);
+  // A bare intermediate POP cannot relay an optical signal.
+  const transitBlocked = new Set(state.sites.filter(site => site.rack &&
+    site.id !== input.sourceSiteId && site.id !== input.targetSiteId &&
+    rackIssue(site, undefined, vlan, 0, true)).map(site => site.id));
+  const eligible = state.links.filter(l => !transitBlocked.has(l.from) && !transitBlocked.has(l.to));
+  const workingPath = findLowestCostPath(input.sourceSiteId, input.targetSiteId, eligible);
   if (!workingPath) {
-    return { state, error: 'Não há caminho OPGW disponível entre origem e destino.' };
+    return { state, error: 'Sem caminho disponível. Confira os enlaces e o MUX ou ROADM nos POPs de passagem.' };
   }
 
   // A 1+1 path cannot share the same OPGW links as the working path.
   const workingLinks = getRouteLinks(workingPath, state.links);
   const protectionPath = input.protectionType === '1+1'
-    ? findLowestCostPath(input.sourceSiteId, input.targetSiteId, state.links, {
+    ? findLowestCostPath(input.sourceSiteId, input.targetSiteId, eligible, {
         excludedLinkIds: new Set(workingLinks.map(link => link.id)),
       })
     : [];
@@ -1150,6 +1166,11 @@ export function addCircuit(
   };
   for (const id of [input.sourceSiteId, input.targetSiteId]) {
     const site = state.sites.find(s => s.id === id);
+    if (site?.rack) {
+      const error = rackIssue(site, id === input.sourceSiteId ? input.sourceDevice : input.targetDevice, vlan, requestedGbps);
+      if (error) return { state, error };
+      continue;
+    }
     if (!site || !accessPort(site) ||
         !site.ports.some(p => p.dwdmChannelId && bandwidthToGbps(p.speed) >= requestedGbps)) {
       return { state, error: 'Confira as portas de acesso e DWDM em ' + (site?.name ?? id) +
@@ -1164,6 +1185,7 @@ export function addCircuit(
   // Automatically provision the circuit VLAN on ingress & egress switch access + DWDM trunk ports
   const updatedSites = state.sites.map((site) => {
     if (site.id !== input.sourceSiteId && site.id !== input.targetSiteId) return site;
+    if (site.rack) return site;
     const access = accessPort(site);
     return {
       ...site,
@@ -1185,6 +1207,8 @@ export function addCircuit(
     bandwidth: input.bandwidth,
     vlan,
     dwdmChannelId: input.dwdmChannelId,
+    sourceDevice: input.sourceDevice,
+    targetDevice: input.targetDevice,
     sourceSiteId: input.sourceSiteId,
     targetSiteId: input.targetSiteId,
     workingPath,

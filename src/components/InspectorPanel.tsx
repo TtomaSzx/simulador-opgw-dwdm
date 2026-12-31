@@ -1,3 +1,6 @@
+import { PopRack } from './PopRack';
+import { endpoint, session } from '../engine/rack';
+import type { RackAction } from '../engine/topologyEditor';
 import { OpticalLab } from './OpticalLab';
 import { FiberPanel, SwitchPanel } from './EquipmentPanel';
 import type { SwitchModel } from '../engine/equipment';
@@ -34,6 +37,9 @@ export type InspectorTab = 'circuits' | 'optical' | 'switches' | 'olt_router';
 
 interface InspectorPanelProps {
   north: boolean;
+  custom: boolean;
+  onAddPop: () => void;
+  onRack: (id: string, action: RackAction) => string | undefined;
   onAddEquipment: () => void;
   peeringPanel: React.ReactNode;
   onSwitchModel: (id: string, model: SwitchModel) => void;
@@ -65,7 +71,7 @@ interface InspectorPanelProps {
 const KNOWN_VLANS = [102, 205, 301, 410, 510];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
-  north, onAddEquipment, peeringPanel, onSwitchModel, onAmplification,
+  north, custom, onAddPop, onRack, onAddEquipment, peeringPanel, onSwitchModel, onAmplification,
   activeTab,
   onChangeTab,
   sites,
@@ -97,6 +103,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [newCircuitClient, setNewCircuitClient] = useState('');
   const [newCircuitSrc, setNewCircuitSrc] = useState(first?.id ?? '');
   const [newCircuitDst, setNewCircuitDst] = useState(last?.id ?? '');
+  const [srcDevice, setSrcDevice] = useState('');
+  const [dstDevice, setDstDevice] = useState('');
   const [newCircuitBw, setNewCircuitBw] = useState<'1G' | '10G' | '100G'>(
     [first, last].some(site => site?.switchModel === 'DM 4360') ? '1G' : '10G');
   const [newCircuitVlan, setNewCircuitVlan] = useState(String(circuits.length ? 600 : serviceVlan ?? 600));
@@ -118,6 +126,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const channelMap = new Map(channels.map((c) => [c.id, c]));
   const siteMap = new Map(sites.map((s) => [s.id, s]));
 
+  const deviceField = (id: string, value: string, choose: (next: string) => void, direction: string) => {
+    const site = siteMap.get(id);
+    if (!site?.rack) return null;
+    const terminals = site.rack.filter(d => d.kind !== 'optical');
+    return <div className="form-field">
+      <label htmlFor={'terminal-' + direction}>Equipamento de {direction}</label>
+      <select id={'terminal-' + direction} className="text-input" value={value} required
+        onChange={e => {
+          choose(e.target.value);
+          const device = endpoint(site, e.target.value);
+          if (device?.vlan) setNewCircuitVlan(String(device.vlan));
+          if (device?.model === 'DATACOM DM 4360') setNewCircuitBw('1G');
+        }}>
+        <option value="">{terminals.length ? 'Escolher no rack' : 'Instale um terminal'}</option>
+        {terminals.map(d => <option value={d.id} key={d.id}>{d.label} · {d.model}</option>)}
+      </select>
+    </div>;
+  };
+
   const inspectCircuit = (circuit: Circuit) => {
     if (!circuit.switchedTransit) return onSelectCircuit(circuit.id);
     const firstLink = links.find(l => l.from === circuit.sourceSiteId && l.to === circuit.workingPath[1]);
@@ -129,7 +156,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   return (
     <aside className="card inspector-card" aria-label="Inspetor de Rede e Configuração">
-      <div className="tabs-bar" role="tablist">
+      <div className={custom ? "tabs-bar custom-tabs" : "tabs-bar"} role="tablist">
         <button
           type="button"
           role="tab"
@@ -158,9 +185,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           onClick={() => onChangeTab('switches')}
         >
           <Cpu size={14} />
-          Switches
+          {custom ? 'POP e rack' : 'Switches'}
         </button>
-        <button
+        {!custom && <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'olt_router'}
@@ -169,14 +196,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         >
           <Router size={14} />
           OLT &amp; L3
-        </button>
+        </button>}
       </div>
 
       <div className="inspector-body" key={activeTab}>
         {sites.length < 2 && <section className="lab item-box">
           <strong>{first ? 'Adicione o segundo POP' : 'Comece pelo primeiro POP'}</strong>
           <span>Instale os equipamentos, conecte dois pontos por um enlace OPGW e provisione um circuito.</span>
-          <button className="btn btn-primary" onClick={onAddEquipment}>Adicionar equipamento</button>
+          <button className="btn btn-primary" onClick={onAddPop}>{first ? 'Adicionar outro POP' : 'Criar POP'}</button>
         </section>}
         {sites.length >= 2 && !links.length && activeTab !== 'optical' && <section className="lab item-box">
           <strong>Conecte os POPs</strong>
@@ -220,6 +247,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const err = onAddCircuit({
+                    sourceDevice: srcDevice || undefined,
+                    targetDevice: dstDevice || undefined,
                     name: newCircuitName,
                     client: newCircuitClient,
                     sourceSiteId: newCircuitSrc,
@@ -268,7 +297,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       id="nc-src"
                       className="text-input"
                       value={newCircuitSrc}
-                      onChange={(e) => setNewCircuitSrc(e.target.value)}
+                      onChange={(e) => { setSrcDevice(''); setNewCircuitSrc(e.target.value); }}
                     >
                       {sites.map((s) => (
                         <option key={s.id} value={s.id}>{s.name}</option>
@@ -281,13 +310,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       id="nc-dst"
                       className="text-input"
                       value={newCircuitDst}
-                      onChange={(e) => setNewCircuitDst(e.target.value)}
+                      onChange={(e) => { setDstDevice(''); setNewCircuitDst(e.target.value); }}
                     >
                       {sites.map((s) => (
                         <option key={s.id} value={s.id}>{s.name}</option>
                       ))}
                     </select>
                   </div>
+                  {deviceField(newCircuitSrc, srcDevice, setSrcDevice, 'origem')}
+                  {deviceField(newCircuitDst, dstDevice, setDstDevice, 'destino')}
                   <div className="form-field">
                     <label htmlFor="nc-bw">Banda</label>
                     <select
@@ -354,6 +385,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {circuits.map((circuit) => {
               const ch = channelMap.get(circuit.dwdmChannelId);
               const isSelected = circuit.id === selectedCircuitId;
+              const src = endpoint(siteMap.get(circuit.sourceSiteId), circuit.sourceDevice);
+              const dst = endpoint(siteMap.get(circuit.targetSiteId), circuit.targetDevice);
+              const bgp = session(circuit, sites);
               const getDownLabel = (reason?: string) => {
                 if (!reason) return 'Interrompido';
                 if (reason.includes('OLT')) return 'Interrompido (OLT)';
@@ -433,6 +467,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     )}
                   </div>
 
+                  {(src || dst) && <p className="item-sub">
+                    {src?.label ?? siteMap.get(circuit.sourceSiteId)?.shortCode} → {dst?.label ?? siteMap.get(circuit.targetSiteId)?.shortCode}
+                  </p>}
+                  {bgp && <p className="item-sub">
+                    AS {bgp.a.asn} ↔ AS {bgp.b.asn} · <strong>{bgp.type} {bgp.status}</strong>
+                  </p>}
                   {circuit.downReason && (
                     <div
                       style={{
@@ -749,6 +789,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               ))}
             </div>
 
+            {selectedSite.rack ? <PopRack key={selectedSite.id} site={selectedSite} sites={sites}
+              circuits={circuits} install={onAddEquipment} change={onRack} /> : <>
             <div className="item-box selected">
               <div className="item-box-top">
                 <div>
@@ -844,6 +886,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               </div>
             ))}
+            </>}
           </>
         )}
 
@@ -862,8 +905,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               ))}
             </div>
 
+            {selectedSite.rack && <PopRack key={selectedSite.id} site={selectedSite} sites={sites}
+              circuits={circuits} install={onAddEquipment} change={onRack} />}
             {/* OLT Section */}
-            <div className="item-box">
+            {!selectedSite.rack && <div className="item-box">
               <div className="item-box-top">
                 <div>
                   <h3 className="item-title">
@@ -932,7 +977,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* Router L3 Section */}
             {selectedSite.router && (

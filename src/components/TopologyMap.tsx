@@ -91,7 +91,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
 
       {!sites.length ? <div className="empty-map">
         <strong>Seu mapa está vazio</strong>
-        <span>Adicione um switch DATACOM com ou sem OLT FiberHome.</span>
+        <span>Crie o primeiro POP e monte o rack equipamento por equipamento.</span>
         <button className="btn btn-primary" onClick={onAdd}>Adicionar primeiro POP</button>
       </div> : <div className="topology-canvas-wrap">
         <svg
@@ -326,6 +326,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
           {sites.map((site) => {
             const isSelected = site.id === selectedSiteId;
             const hasDownPort =
+              site.rack?.some(d => !d.online || d.ports.some(p => !p.up)) ||
               site.ports.some((p) => p.status === 'down') ||
               Boolean(site.olt?.ports.some((p) => p.status === 'down')) ||
               Boolean(site.router?.interfaces.some((i) => i.status === 'down'));
@@ -370,7 +371,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 }}
                 style={{ cursor: 'grab', touchAction: 'none', userSelect: 'none' }}
               >
-                <title>{site.name} · {site.switchModel}</title>
+                <title>{site.name} · {site.rack ? site.rack.map(d => d.model).join(', ') || 'POP vazio' : site.switchModel}</title>
                 {isEndpointOfSelected && (
                   <circle
                     r="38"
@@ -419,7 +420,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="600"
                   fill={isSelected ? 'var(--node-selected-sub)' : 'var(--text-muted)'}
                 >
-                  {site.switchModel}
+                  {site.rack ? site.rack.length ? site.rack.length + ' equip.' : 'POP vazio' : site.switchModel}
                 </text>
 
                 {/* Site Name below */}
@@ -433,6 +434,10 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 >
                   {site.name.length > 17 ? site.name.slice(0, 16) + '…' : site.name}
                 </text>
+                {site.rack && site.rack.length > 0 && <text x="0" y={isEndpointOfSelected ? 68 : 57}
+                  textAnchor="middle" fontSize="10.5" fontWeight="600" fill="var(--accent-primary)">
+                  {[...new Set(site.rack.map(d => ({ switch: 'SW', olt: 'OLT', router: 'L3', optical: 'DWDM' })[d.kind]))].join(' · ')}
+                </text>}
                 {site.olt && <text x={site.id === 'cps' ? -16 : 0} y={isEndpointOfSelected ? 67 : 56} textAnchor="middle"
                   fontSize="10" fill="var(--text-secondary)">OLT FiberHome</text>}
               </g>

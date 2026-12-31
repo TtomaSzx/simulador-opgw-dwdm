@@ -1,3 +1,4 @@
+import { buildDevice, type DeviceSpec } from './rack';
 import { INITIAL_CHANNELS } from './initialTopology';
 import { profiles, type SwitchModel } from './equipment';
 import { createLogEntry, recalculateNetworkState } from './networkSimulation';
@@ -6,7 +7,7 @@ import type { NetworkState, SiteNode } from './types';
 export interface EquipmentInput {
   name: string;
   code: string;
-  model: SwitchModel;
+  model?: SwitchModel;
   oltVlan?: number;
 }
 
@@ -61,6 +62,13 @@ export function addEquipment(state: NetworkState, input: EquipmentInput): {
   const position = placement(state.sites);
   if (!position) return { state, error: 'Sem posição livre. Arraste os POPs para liberar espaço.' };
   const model = input.model;
+  if (!model) {
+    const site: SiteNode = {
+      id, name, shortCode, ...position, role: 'POP', rack: [], ports: [], opticalEquipment: '',
+    };
+    const entry = createLogEntry('info', 'POP', 'POP ' + name + ' criado sem equipamentos.');
+    return { site, state: { ...state, sites: [...state.sites, site], logs: [entry, ...state.logs].slice(0, 60) } };
+  }
   const speeds = profiles[model].speeds;
   const max = speeds[speeds.length - 1];
   const site: SiteNode = {
@@ -92,4 +100,58 @@ export function addEquipment(state: NetworkState, input: EquipmentInput): {
   return { site, state: recalculateNetworkState({
     ...state, sites: [...state.sites, site], logs: [entry, ...state.logs],
   }) };
+}
+
+export type RackAction =
+  | { type: 'install'; spec: DeviceSpec }
+  | { type: 'power'; id: string }
+  | { type: 'remove'; id: string }
+  | { type: 'port'; id: string; index: number }
+  | { type: 'connect'; id: string; uplink: string };
+
+export function updateRack(state: NetworkState, siteId: string, action: RackAction):
+  { state: NetworkState; error?: string } {
+  const site = state.sites.find(s => s.id === siteId);
+  if (!site?.rack) return { state, error: 'Selecione um POP do editor.' };
+  let rack = site.rack;
+  let message: string;
+  if (action.type === 'install') {
+    const device = buildDevice(site, action.spec);
+    if (typeof device === 'string') return { state, error: device };
+    rack = [...rack, device];
+    message = device.label + ' instalado · ' + device.model;
+  } else {
+    const device = rack.find(d => d.id === action.id);
+    if (!device) return { state, error: 'Equipamento ausente.' };
+    if (action.type === 'remove') {
+      if (rack.some(d => d.uplink === device.id) ||
+          state.circuits.some(c => c.sourceDevice === device.id || c.targetDevice === device.id)) {
+        return { state, error: 'Equipamento vinculado a um circuito ou uplink. Use o botão de energia para simular uma falha.' };
+      }
+      rack = rack.filter(d => d !== device);
+      message = device.label + ' removido.';
+    } else {
+      const updated = { ...device };
+      if (action.type === 'power') {
+        updated.online = !device.online;
+        message = device.label + (updated.online ? ' ligado.' : ' desligado.');
+      } else if (action.type === 'port') {
+        const port = device.ports[action.index];
+        if (!port) return { state, error: 'Porta ausente.' };
+        updated.ports = device.ports.map(p => p === port ? { ...p, up: !p.up } : p);
+        message = device.label + ' · ' + port.name + (port.up ? ' DOWN' : ' UP');
+      } else {
+        if (!['olt', 'router'].includes(device.kind) ||
+            (action.uplink && !rack.some(d => d.id === action.uplink && d.kind === 'switch'))) {
+          return { state, error: 'Conexão interna inválida.' };
+        }
+        updated.uplink = action.uplink || undefined;
+        message = device.label + ' · conexão interna alterada.';
+      }
+      rack = rack.map(d => d === device ? updated : d);
+    }
+  }
+  const sites = state.sites.map(s => s === site ? { ...site, rack } : s);
+  const log = createLogEntry('info', 'POP', site.shortCode + ' · ' + message);
+  return { state: recalculateNetworkState({ ...state, sites, logs: [log, ...state.logs] }) };
 }

@@ -2,6 +2,26 @@
 
 As rotas, políticas, taxas de cache, IPs e distâncias são exemplos. Não representam medições de uma rede ou de participantes específicos do IX.br. Selecionar um cenário reinicia suas condições. Use **Resetar** para voltar ao Sudeste.
 
+## Monte uma rede do zero antes de simular falhas
+
+Em **Nova topologia**, crie um mapa vazio chamado **Lab Norte**. Use **Novo POP** para criar dois locais fictícios, A e B. Instale os equipamentos com **Novo equipamento** na ordem da tabela.
+
+| POP | Identificação | Modelo | Configuração |
+| --- | --- | --- | --- |
+| A | SW01 | DATACOM DM 4380 | Mantenha as duas portas ativas |
+| A | OLT01 | FiberHome AN6000-15 | GPON, VLAN 510, conexão interna com SW01 |
+| A | PE01 | Huawei NE40E | AS 65100, conexão interna com SW01 |
+| B | PE02 | Nokia 7750 SR | AS 65200, direto à linha |
+
+Ligue A e B com um enlace de 140 km. Crie dois circuitos de 10G sem proteção. Para **IP**, escolha PE01 e PE02, VLAN 205 e canal 21. Para **Acesso**, escolha OLT01 e PE02, VLAN 510 e canal 23.
+
+1. No rack A, desligue a GPON de OLT01. Só **Acesso** deve cair. A porta da OLT não faz parte do circuito entre os roteadores. Religue a GPON.
+2. Desligue SW01. Os dois circuitos dependem dele e caem juntos. Confira que o OPGW continua íntegro. Religue SW01.
+3. Rompa o enlace. Compare a perda de sinal com o caso anterior. Os dois circuitos caem e a sessão eBGP aparece como **Down**. Repare o enlace e confira **Established**.
+4. Acrescente um POP C com ROADM e enlaces A–C e C–B. Crie um novo circuito de 1G com proteção 1+1 em outro canal. Repita o corte A–B. Confira a rota via C e desligue o ROADM para observar a perda da proteção.
+
+O rack usa duas portas funcionais por equipamento e um sistema óptico compartilhado por POP quando instalado. O simulador infere a sessão pelo estado do circuito entre roteadores e compara os ASNs para distinguir iBGP de eBGP. As taxas e portas são simplificações para o exercício. Para comparar custos de transporte, peering e cache, volte a **Simulação → Cenários prontos**.
+
 ## 1. Identifique a camada da falha
 
 No mapa Sudeste, abra **SPC → Switches**. Troque o DM 4770 pelo DM 4170. O circuito de 100G fica sem portas compatíveis, enquanto o de 10G continua. Com o DM 4360, o serviço de 10G também para. Retorne ao DM 4770. Em **OLT & L3**, desative a GPON 1/1/1 e observe a VLAN 510. Os enlaces físicos permanecem íntegros.

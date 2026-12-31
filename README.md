@@ -7,14 +7,15 @@ Aplicação web interativa desenvolvida para demonstrar de forma visual e práti
 
 ## Editor de topologias
 
-Use **Nova topologia** para começar com o mapa vazio. Em **Novo equipamento**, escolha entre o mapa atual e um novo mapa, dê nome e sigla ao POP e selecione o switch DATACOM. A OLT FiberHome é opcional.
+Clique em **Nova topologia** na barra acima do mapa. Dê um nome à simulação e escolha **Criar mapa vazio**. Só o catálogo de canais DWDM fica disponível para provisionamento.
 
-1. Adicione dois POPs e arraste os pontos para organizá-los. Também é possível usar as setas do teclado. No celular, use **Ampliar mapa** para reposicionar os pontos com mais precisão.
-2. Selecione **Criar primeiro enlace**, indique os extremos e a distância de 5 a 800 km. A posição no desenho não altera a distância.
-3. Selecione **Criar primeiro circuito** e configure banda, canal e VLAN. Para simular a queda de uma PON, use a VLAN de serviço da OLT. Para proteção 1+1, crie antes uma segunda rota sem enlaces em comum com a principal.
-4. Alterne os mapas pelo seletor **Topologia**. Cada mapa mantém o estado dos equipamentos, dos enlaces, dos circuitos e das falhas na memória desta página. Recarregar ou fechar a página descarta os mapas.
+1. Use **Novo POP** para criar cada local com nome e sigla. O rack começa vazio. Arraste os POPs ou use as setas do teclado para organizar o desenho.
+2. Clique em **Novo equipamento**. Escolha o POP, o tipo e o modelo. Repita para instalar outros equipamentos no mesmo local. Em **POP e rack**, conecte a OLT a um switch local. Roteadores também podem ir direto à linha.
+3. Com dois POPs, use **Criar primeiro enlace** e informe a distância de 5 a 800 km. A posição no desenho não altera a distância. Configure EDFA e Raman no enlace. Instale MUX ou ROADM nos POPs intermediários.
+4. Em **Criar primeiro circuito**, escolha os equipamentos das duas pontas, a banda, o canal e a VLAN. Use a mesma VLAN da OLT quando ela for a ponta de acesso. Para proteção 1+1, crie uma segunda rota sem enlaces em comum com a principal.
+5. Use **Simulação** para alternar entre mapas ou voltar a **Cenários prontos**, onde ficam os exemplos de custos BGP, IX.br e CDN. **Recarregar ou fechar a página descarta as simulações criadas.**
 
-O mapa vazio mantém apenas o catálogo de canais DWDM para provisionamento. Os cenários BGP/IX.br e a apresentação permanecem em **Cenários prontos**. Mudar o cenário de demonstração reinicia somente o mapa de demonstração.
+Também é possível começar em **Novo equipamento** e selecionar **Nova topologia do zero** para criar o mapa e o primeiro POP junto com o equipamento.
 
 ## Laboratórios de rede
 
@@ -83,7 +84,7 @@ npm run dev
 ## Testes e Build
 
 ```bash
-# Testes unitários do motor de simulação (16 testes)
+# Testes unitários do motor de simulação
 npm test -- --run
 
 # Verificação de tipos, lint e build de produção

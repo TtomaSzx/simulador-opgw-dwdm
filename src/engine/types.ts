@@ -1,3 +1,4 @@
+import type { RackDevice } from './rack';
 import type { SwitchModel } from './equipment';
 
 export type LayerViewMode = 'all' | 'opgw' | 'dwdm' | 'circuits';
@@ -85,7 +86,9 @@ export interface SiteNode {
   x: number;
   y: number;
   opticalEquipment: string;
-  switchModel: SwitchModel;
+  switchModel?: SwitchModel;
+  // Presence of a rack marks a user-defined POP, including an empty one.
+  rack?: RackDevice[];
   ports: SwitchPort[];
   olt?: OltDevice;
   router?: RouterDevice;
@@ -134,6 +137,8 @@ export interface ManeuverSession {
 }
 
 export interface Circuit {
+  sourceDevice?: string;
+  targetDevice?: string;
   switchedTransit?: boolean;
   id: string;
   name: string;
@@ -161,7 +166,7 @@ export interface NetworkLogEntry {
   id: string;
   timestamp: string;
   severity: LogSeverity;
-  category: 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
+  category: 'POP' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
   message: string;
 }
 
