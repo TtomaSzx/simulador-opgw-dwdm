@@ -96,7 +96,10 @@ export interface SiteNode {
 
 export type Amplification = 'none' | 'edfa' | 'raman' | 'hybrid';
 
+export type FiberMedium = 'opgw' | 'aerial' | 'underground';
+
 export interface OpgwLink {
+  medium?: FiberMedium;
   monitor?: import('./linkMonitor').MonitorSettings;
   amplification?: Amplification;
   opticalFailure?: boolean;
@@ -130,6 +133,7 @@ export interface DwdmChannel {
 export interface ManeuverSession {
   circuitId: string;
   targetPath: string[];
+  targetLinkIds?: string[];
   targetTransportLabel: string;
   step: 1 | 2 | 3 | 4;
   completed: boolean;
@@ -149,6 +153,11 @@ export interface Circuit {
   dwdmChannelId: string;
   sourceSiteId: string;
   targetSiteId: string;
+  // One physical link per hop. Legacy presets use the first link for each site pair.
+  workingLinkIds?: string[];
+  protectionLinkIds?: string[];
+  currentLinkIds?: string[];
+  maneuveredLinkIds?: string[];
   workingPath: string[];
   protectionPath: string[];
   protectionType: ProtectionType;
@@ -167,7 +176,7 @@ export interface NetworkLogEntry {
   id: string;
   timestamp: string;
   severity: LogSeverity;
-  category: 'POP' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
+  category: 'POP' | 'FIBRA' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
   message: string;
 }
 

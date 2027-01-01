@@ -226,13 +226,13 @@ describe('Motor de Simulação OPGW / DWDM / Transportes', () => {
     expect(usageAfter.overloaded).toBe(true);
   });
 
-  it('permite criar novo enlace OPGW e rejeita duplicidade', () => {
+  it('permite criar novo enlace OPGW e rejeita a mesma rota física nomeada', () => {
     const state = recalculateNetworkState(createInitialNetworkState());
 
     const dup = addOpgwLink(state, {
       from: 'sp',
       to: 'cps',
-      transmissionLine: 'Duplicado',
+      transmissionLine: state.links[0].transmissionLine,
       distanceKm: 90,
     });
     expect(dup.error).toBeDefined();

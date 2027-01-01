@@ -1,5 +1,5 @@
 import type { Delivery } from './contentDelivery';
-import { bandwidthToGbps } from './networkSimulation';
+import { bandwidthToGbps, routeUsesLink } from './networkSimulation';
 import { calculateLinkMetrics, opticalBudget } from './optics';
 import type { NetworkState, OpgwLink } from './types';
 
@@ -36,6 +36,7 @@ export function measureLink(state: NetworkState, link: OpgwLink, delivery?: Deli
       let incoming = 0, outgoing = 0;
       state.circuits.forEach((c, i) => {
         if (c.activePath === 'down' || c.dwdmChannelId !== channel.id) return;
+        if (!routeUsesLink(c.currentRoute, line.id, state.links, c.currentLinkIds)) return;
         const a = c.currentRoute.indexOf(line.from);
         const b = c.currentRoute.indexOf(line.to);
         if (a < 0 || b < 0 || Math.abs(a - b) !== 1) return;

@@ -22,6 +22,16 @@ Ligue A e B com um enlace de 140 km. Crie dois circuitos de 10G sem proteção. 
 
 O rack usa duas portas funcionais por equipamento e um sistema óptico compartilhado por POP quando instalado. O simulador infere a sessão pelo estado do circuito entre roteadores e compara os ASNs para distinguir iBGP de eBGP. As taxas e portas são simplificações para o exercício. Para comparar custos de transporte, peering e cache, volte a **Simulação → Cenários prontos**.
 
+## Teste duas fibras entre os mesmos POPs
+
+1. Crie um mapa vazio, dois POPs e um roteador em cada um. Selecione a posição U2 no rack A. Escolha o mesmo ASN para os dois roteadores.
+2. Em **Enlaces**, ligue os POPs por uma fibra terrestre aérea de 25 km chamada Rodovia. Clique em **Novo Enlace** e adicione uma fibra terrestre subterrânea de 40 km chamada Centro entre os mesmos POPs.
+3. Crie um circuito entre os roteadores com **Proteção 1+1**. Observe o código AÉR-01 na rota ativa e SUB-02 na reserva. Em caso de distâncias iguais, o primeiro enlace cadastrado tem preferência.
+4. Rompa AÉR-01 e compare os dois monitores. A sonda direta da fibra rompida perde resposta. A rota do circuito migra para SUB-02 e o iBGP permanece estabelecido. O monitor contabiliza somente a cópia selecionada.
+5. Rompa também SUB-02. O circuito e a sessão caem. Repare AÉR-01 e confira a recuperação. Um circuito sem proteção depende apenas da rota em que foi provisionado.
+
+O exercício trata cada enlace como um caminho físico independente. Dois cabos que compartilham postes, dutos ou uma caixa podem falhar juntos. Simule essa situação com dois cortes. A escolha do meio identifica a infraestrutura e todas as opções usam o mesmo modelo óptico didático.
+
 ## Compare tráfego, conectividade e sinal
 
 1. Selecione SP–Campinas no mapa. No monitor abaixo dele, clique em **Simular carga → Ativar teste de carga**. Com 50 Gbps por sentido, a entrada de 488,99 Mbps representa cerca de 0,98% e a saída de 40,23 Gbps representa 80,46%. Em full duplex, o maior percentual indica a ocupação.

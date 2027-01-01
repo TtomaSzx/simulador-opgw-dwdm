@@ -12,9 +12,10 @@ interface Props {
 export function OpticalLab({ link, links, circuits, onChange }: Props) {
   const b = opticalBudget(link);
   const cut = link.status === 'cut';
-  const impacted = circuits.filter(c => [c.maneuveredPath ?? c.workingPath,
-    ...(c.protectionType === '1+1' ? [c.protectionPath] : [])]
-    .some(path => routeUsesLink(path, link.id, links)));
+  const impacted = circuits.filter(c =>
+    routeUsesLink(c.workingPath, link.id, links, c.workingLinkIds) ||
+    (c.maneuveredPath && routeUsesLink(c.maneuveredPath, link.id, links, c.maneuveredLinkIds)) ||
+    (c.protectionType === '1+1' && routeUsesLink(c.protectionPath, link.id, links, c.protectionLinkIds)));
   return <>
     <section className="item-box lab">
       <div className="lab-row">
@@ -55,8 +56,8 @@ export function OpticalLab({ link, links, circuits, onChange }: Props) {
         <span>{c.name}</span>
         <span className={'badge ' + (c.activePath === 'down' ? 'badge-crit' :
           c.activePath === 'protection' ? 'badge-warn' : 'badge-ok')}>
-          {c.activePath === 'down' ? 'Interrompido' : c.activePath === 'protection' ? 'Proteção 1+1'
-            : routeUsesLink(c.currentRoute, link.id, links) ? 'Neste enlace' : 'Outra rota'}
+          {c.activePath === 'down' ? 'Interrompido' : c.activePath === 'protection' && routeUsesLink(c.currentRoute, link.id, links, c.currentLinkIds) ? 'Proteção 1+1'
+            : routeUsesLink(c.currentRoute, link.id, links, c.currentLinkIds) ? 'Neste enlace' : 'Outra rota'}
         </span>
       </div>)}
       <span>{cut ? 'O corte afeta os canais do trecho. O receptor 1+1 pode selecionar a outra cópia se ela chegar íntegra. Um circuito sem proteção perde o caminho. Confira também a rota IP.'

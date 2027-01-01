@@ -1,13 +1,13 @@
 import React from 'react';
 import { ArrowRightLeft, CheckCircle2, Play, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { NetworkState } from '../engine/types';
-import { getAvailableRoutesForCircuit } from '../engine/networkSimulation';
+import { getAvailableRoutesForCircuit, routeIds, sameLinks } from '../engine/networkSimulation';
 
 interface ManeuverPanelProps {
   state: NetworkState;
   selectedCircuitId: string | null;
   onSelectCircuit: (id: string) => void;
-  onStartManeuver: (circuitId: string, targetPath: string[], label: string) => void;
+  onStartManeuver: (circuitId: string, targetPath: string[], label: string, ids: string[]) => void;
   onAdvanceStep: () => void;
   onCancelManeuver: () => void;
 }
@@ -75,7 +75,7 @@ export const ManeuverPanel: React.FC<ManeuverPanelProps> = ({
               </span>
               {routes.map((route) => {
                 const isCurrent =
-                  JSON.stringify(route.path) === JSON.stringify(activeCircuit?.currentRoute);
+                  sameLinks(route.linkIds, routeIds(activeCircuit.currentRoute, state.links, activeCircuit.currentLinkIds));
                 return (
                   <div
                     key={route.label}
@@ -103,7 +103,7 @@ export const ManeuverPanel: React.FC<ManeuverPanelProps> = ({
                         type="button"
                         className="btn btn-sm btn-primary"
                         onClick={() =>
-                          onStartManeuver(activeCircuit.id, route.path, route.label)
+                          onStartManeuver(activeCircuit.id, route.path, route.label, route.linkIds)
                         }
                       >
                         <Play size={12} />

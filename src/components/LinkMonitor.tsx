@@ -1,3 +1,4 @@
+import { linkCode } from '../engine/networkSimulation';
 import { useEffect, useState } from 'react';
 import { Activity, ArrowDownToLine, ArrowUpFromLine, CircleCheck, CircleX, Signal, RadioTower, SlidersHorizontal } from 'lucide-react';
 import { exampleLoad, measureLink, type MonitorSettings } from '../engine/linkMonitor';
@@ -65,7 +66,7 @@ export function LinkMonitor({ state, link, delivery, select, change }: Props) {
     <div className="card-header">
       <h2 className="card-title"><Activity size={17} />Monitor do enlace</h2>
       <select aria-label="Enlace monitorado" className="text-input" value={link.id} onChange={e => select(e.target.value)}>
-        {state.links.map(l => <option key={l.id} value={l.id}>{code(l.from)} → {code(l.to)} · {l.distanceKm} km</option>)}
+        {state.links.map(l => <option key={l.id} value={l.id}>{linkCode(l)} · {code(l.from)} → {code(l.to)} · {l.distanceKm} km</option>)}
       </select>
       <button className={'btn btn-sm ' + (editing || test ? 'btn-primary' : '')}
         aria-expanded={editing} onClick={() => setEditing(!editing)}>
