@@ -1,3 +1,4 @@
+import { LinkMonitor } from './components/LinkMonitor';
 import { TopologyBar, TopologyDialog, type EditorMode, type EditorRequest } from './components/TopologyEditor';
 import { addEquipment, blankTopology, moveSite, updateRack, type RackAction } from './engine/topologyEditor';
 import { contentDelivery, initialPolicy, rate, type ContentPolicy } from './engine/contentDelivery';
@@ -143,6 +144,7 @@ export function App() {
     return undefined;
   };
 
+  const monitored = network.links.find(l => l.id === selectedLinkId) ?? network.links[0];
   const flow = contentDelivery(network, policy);
   const handlePolicy = (patch: Partial<ContentPolicy>) => {
     const next = { ...policy, ...patch };
@@ -386,6 +388,12 @@ export function App() {
             onSelectLink={handleSelectLink}
             onSelectCircuit={setSelectedCircuitId}
           />
+
+          {monitored && <LinkMonitor state={network} link={monitored} delivery={north ? flow : undefined}
+            select={handleSelectLink}
+            change={monitor => setNetwork(prev => ({
+              ...prev, links: prev.links.map(l => l.id === monitored.id ? { ...l, monitor } : l),
+            }))} />}
 
           {network.circuits.length > 0 && <div className={north ? 'log-wrap' : 'bottom-grid'}>
             {!north && <ManeuverPanel

@@ -22,6 +22,16 @@ Ligue A e B com um enlace de 140 km. Crie dois circuitos de 10G sem proteção. 
 
 O rack usa duas portas funcionais por equipamento e um sistema óptico compartilhado por POP quando instalado. O simulador infere a sessão pelo estado do circuito entre roteadores e compara os ASNs para distinguir iBGP de eBGP. As taxas e portas são simplificações para o exercício. Para comparar custos de transporte, peering e cache, volte a **Simulação → Cenários prontos**.
 
+## Compare tráfego, conectividade e sinal
+
+1. Selecione SP–Campinas no mapa. No monitor abaixo dele, clique em **Simular carga → Ativar teste de carga**. Com 50 Gbps por sentido, a entrada de 488,99 Mbps representa cerca de 0,98% e a saída de 40,23 Gbps representa 80,46%. Em full duplex, o maior percentual indica a ocupação.
+2. Suba a saída para 120%. A demanda é de 60 Gbps e passam 50 Gbps. Neste exercício, o ping acompanha o descarte no sentido mais carregado, ou seja, 10 de 60 Gbps (16,67%). A potência óptica permanece igual. Reduza a carga para 50%.
+3. Marque **Simular falha SNMP**. A gerência perde a resposta, mas o ping funciona e o gerador continua enviando dados. Os valores vêm do simulador. Desmarque a opção e clique em **Voltar aos circuitos**.
+4. Abra **EDFA · 140 km**. Injete atenuação e observe o RX cair 12 dB. Compare o alerta com o corte físico. No corte, a latência fica sem leitura e o ping perde 100%. Observe a carga migrar para a rota de proteção dos serviços que dispõem dela.
+5. Em **PTT · IX.br + CDN**, confira 2,4 Gbps de saída de SP pelo transporte preferido. Derrube a sessão A e selecione SP–BSB. O conteúdo remoto passa por B. O enlace físico de A ainda pode responder ao ping.
+
+A cada dois segundos, a demanda comum varia de 43% a 69% da banda contratada na ida e de 6% a 14% na volta. Os transportes do Norte usam a demanda remota do cenário e um retorno ilustrativo de 3%. Cada canal limita os dois sentidos separadamente. O RTT direto acrescenta 0,4 ms à propagação de ida e volta e simula fila acima de 80% no canal mais ocupado. O teste local substitui os contadores daquele trecho sem alterar a capacidade provisionada ou o cálculo de rotas. Os indicadores de gerência supõem uma sonda em cada ponta do trecho, inclusive sem circuitos de cliente.
+
 ## 1. Identifique a camada da falha
 
 No mapa Sudeste, abra **SPC → Switches**. Troque o DM 4770 pelo DM 4170. O circuito de 100G fica sem portas compatíveis, enquanto o de 10G continua. Com o DM 4360, o serviço de 10G também para. Retorne ao DM 4770. Em **OLT & L3**, desative a GPON 1/1/1 e observe a VLAN 510. Os enlaces físicos permanecem íntegros.

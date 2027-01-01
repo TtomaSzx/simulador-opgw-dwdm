@@ -97,6 +97,7 @@ export interface SiteNode {
 export type Amplification = 'none' | 'edfa' | 'raman' | 'hybrid';
 
 export interface OpgwLink {
+  monitor?: import('./linkMonitor').MonitorSettings;
   amplification?: Amplification;
   opticalFailure?: boolean;
   id: string;

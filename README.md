@@ -17,6 +17,16 @@ Clique em **Nova topologia** na barra acima do mapa. Dê um nome à simulação 
 
 Também é possível começar em **Novo equipamento** e selecionar **Nova topologia do zero** para criar o mapa e o primeiro POP junto com o equipamento.
 
+## Monitor do enlace
+
+Selecione um trecho no mapa ou no seletor do **Monitor do enlace**, logo abaixo do mapa. Também é possível abrir o monitor em **OPGW/DWDM → Ver tráfego, conectividade e sinal**.
+
+- **Tráfego** mostra RX e TX a partir do primeiro POP da seta. A ocupação usa o maior dos dois sentidos. A capacidade automática soma os canais do catálogo (220 Gbps). O painel de canais continua mostrando a banda provisionada.
+- **Conectividade** estima o RTT do trecho e a perda de ping. Use **Simular carga → Simular falha SNMP** para isolar uma falha de gerência.
+- **Sinal óptico** compara o TX de referência com o RX da seção simulada e mostra margem, perda e OSNR. Em LOS, os valores de recepção ficam sem leitura.
+
+Em **Simular carga → Ativar teste de carga**, ajuste a capacidade e a demanda por sentido. O teste é local. Selecione **Voltar aos circuitos** para acompanhar as rotas novamente. Todas as amostras são fictícias e não há consultas externas de monitoramento.
+
 ## Laboratórios de rede
 
 Em **Cenários Rápidos**, escolha **BGP · SP → Rio Branco** ou **PTT · IX.br + CDN** para abrir o mapa Norte. O cenário **EDFA + Raman · 195 km** abre o orçamento óptico. Clique em um POP para trocar o modelo DATACOM. A aba **OLT & L3** mostra a FiberHome nos POPs de acesso do Sudeste.

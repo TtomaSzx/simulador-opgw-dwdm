@@ -697,6 +697,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
 
+            <button className="btn btn-sm" onClick={() => {
+              const monitor = document.getElementById('link-monitor');
+              monitor?.focus({ preventScroll: true });
+              monitor?.scrollIntoView({ block: 'center' });
+            }}>Ver tráfego, conectividade e sinal</button>
             <OpticalLab link={selectedLink} links={links} circuits={circuits} onChange={onAmplification} />
             <div className="item-box">
               <h3 className="item-title">Canais DWDM &amp; Capacidade</h3>
