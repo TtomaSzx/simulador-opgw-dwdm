@@ -9,10 +9,11 @@ interface Props {
   selectedSiteId: string;
   view: MapView;
   change: (view: MapView) => void;
+  legend: ReactNode;
   children: ReactNode;
 }
 
-export function MapViewport({ sites, selectedSiteId, view, change, children }: Props) {
+export function MapViewport({ sites, selectedSiteId, view, change, legend, children }: Props) {
   const [full, setFull] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -121,6 +122,7 @@ export function MapViewport({ sites, selectedSiteId, view, change, children }: P
       </div>
     </div>
     {scrollable && <div className="map-pan-note">Arraste o fundo ou use as barras de rolagem para navegar. Use Ajustar tudo para ver a rede inteira.</div>}
+    {legend}
   </>;
 
   return full

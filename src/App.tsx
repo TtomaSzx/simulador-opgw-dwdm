@@ -1,3 +1,5 @@
+import { NetworkTelemetry } from './components/NetworkTelemetry';
+import { popConnectivity } from './engine/connectivity';
 import { LinkMonitor } from './components/LinkMonitor';
 import { TopologyBar, TopologyDialog, type EditorMode, type EditorRequest } from './components/TopologyEditor';
 import { addEquipment, blankTopology, moveSite, updateRack, type RackAction } from './engine/topologyEditor';
@@ -160,7 +162,9 @@ export function App() {
   const best = bestNorthRoute(network);
   const activeCircuitsCount = network.circuits.filter((c) => c.activePath !== 'down').length;
   const switchedCount = network.circuits.filter((c) => c.activePath === 'protection').length;
-  const healthyLinksCount = network.links.filter((l) => l.status === 'up').length;
+  const pops = popConnectivity(network);
+  const isolated = [...pops.values()].filter(p => p.status === 'isolated').length;
+  const healthyLinksCount = network.links.filter(l => l.status !== 'cut' && !l.opticalFailure).length;
 
   const showPeering = () => {
     setInspectorTab('circuits');
@@ -313,6 +317,7 @@ export function App() {
           >
             Enlaces: {healthyLinksCount}/{network.links.length}
           </span>
+          {isolated > 0 && <span role="status" className="metric-pill crit">POPs isolados: {isolated}</span>}
           {switchedCount > 0 && (
             <span className="metric-pill warn">Proteção 1+1: {switchedCount}</span>
           )}
@@ -379,35 +384,44 @@ export function App() {
             <b>Rota ativa · {getRouteLinks(adssCircuit.currentRoute, network.links, adssCircuit.currentLinkIds)
               .map(linkCode).join(' → ') || 'Serviço interrompido'}</b>
           </section>}
-          <TopologyMap
-            key={mapName}
-            view={network.mapView}
-            onView={mapView => setNetwork(prev => ({ ...prev, mapView }))}
-            onMove={(id, x, y) => setNetwork(prev => moveSite(prev, id, x, y))}
-            onAdd={() => setEditor('pop')}
-            delivery={north ? flow : undefined}
-            sites={network.sites}
-            links={network.links}
-            channels={network.channels}
-            circuits={network.circuits}
-            layerMode={layerMode}
-            onChangeLayerMode={setLayerMode}
-            selectedSiteId={selectedSiteId}
-            selectedLinkId={selectedLinkId}
-            selectedCircuitId={north ? best?.id ?? null : selectedCircuitId}
-            onSelectSite={handleSelectSite}
-            onSelectLink={handleSelectLink}
-            onSelectCircuit={setSelectedCircuitId}
-          />
+          <NetworkTelemetry key={JSON.stringify([mapName, activeScenarioId])} state={network} delivery={north ? flow : undefined}>
+            {(samples, paused, setPaused) => <>
+              <TopologyMap
+                samples={samples}
+                pops={pops}
+                reference={network.referenceSiteId}
+                onReference={referenceSiteId => setNetwork(prev => ({ ...prev, referenceSiteId }))}
+                view={network.mapView}
+                onView={mapView => setNetwork(prev => ({ ...prev, mapView }))}
+                onMove={(id, x, y) => setNetwork(prev => moveSite(prev, id, x, y))}
+                onAdd={() => setEditor('pop')}
+                delivery={north ? flow : undefined}
+                sites={network.sites}
+                links={network.links}
+                channels={network.channels}
+                circuits={network.circuits}
+                layerMode={layerMode}
+                onChangeLayerMode={setLayerMode}
+                selectedSiteId={selectedSiteId}
+                selectedLinkId={selectedLinkId}
+                selectedCircuitId={north ? best?.id ?? null : selectedCircuitId}
+                onSelectSite={handleSelectSite}
+                onSelectLink={handleSelectLink}
+                onSelectCircuit={setSelectedCircuitId}
+              />
 
-          {monitored && <LinkMonitor state={network} link={monitored} delivery={north ? flow : undefined}
-            select={handleSelectLink}
-            change={monitor => setNetwork(prev => ({
-              ...prev, links: prev.links.map(l => l.id === monitored.id ? { ...l, monitor } : l),
-            }))} />}
+              {monitored && <LinkMonitor state={network} link={monitored} sample={samples.get(monitored.id)!}
+                paused={paused} setPaused={setPaused}
+                select={handleSelectLink}
+                change={monitor => setNetwork(prev => ({
+                  ...prev, links: prev.links.map(l => l.id === monitored.id ? { ...l, monitor } : l),
+                }))} />}
 
-          {network.circuits.length > 0 && <div className={north ? 'log-wrap' : 'bottom-grid'}>
-            {!north && <ManeuverPanel
+            </>}
+          </NetworkTelemetry>
+
+          {network.links.length > 0 && <div className={north || !network.circuits.length ? 'log-wrap' : 'bottom-grid'}>
+            {!north && network.circuits.length > 0 && <ManeuverPanel
               state={network}
               selectedCircuitId={selectedCircuitId}
               onSelectCircuit={setSelectedCircuitId}

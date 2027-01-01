@@ -49,6 +49,13 @@ Referências de instalação · [Cabo ADSS](https://fibratech.net.br/wp-content/
 
 O exercício trata cada enlace como um caminho físico independente. Dois cabos que compartilham postes, dutos ou uma caixa podem falhar juntos. Simule essa situação com dois cortes. A escolha do meio identifica a infraestrutura e todas as opções usam o mesmo modelo óptico didático.
 
+## Diferencie perda de proteção e isolamento
+
+1. No cenário **Backbone ADSS · 1+1**, rompa ADSS-01. A e B ainda se comunicam por C. Observe os percentuais migrarem para as duas fibras da proteção.
+2. Rompa também ESP-03. B fica vermelho com o texto **ISOLADO** e aparece no log do NOC. SUB-02 permanece disponível e cinza, pois o circuito ficou sem caminho até B.
+3. Repare ESP-03. B volta a ter conectividade, embora ADSS-01 continue rompido. Repare o ADSS e confira o retorno à rota principal.
+4. Em uma topologia própria A–B–C–D, escolha **Até A** em **Isolamento** e rompa B–C. C e D ainda têm uma ligação entre si, mas perderam o acesso até A. Compare com **Enlaces locais** e depois adicione uma fibra A–D para restabelecer o caminho.
+
 ## Compare tráfego, conectividade e sinal
 
 1. Selecione SP–Campinas no mapa. No monitor abaixo dele, clique em **Simular carga → Ativar teste de carga**. Com 50 Gbps por sentido, a entrada de 488,99 Mbps representa cerca de 0,98% e a saída de 40,23 Gbps representa 80,46%. Em full duplex, o maior percentual indica a ocupação.

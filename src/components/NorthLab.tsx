@@ -64,7 +64,7 @@ export function NorthLab({ state, adjust, fault, toggleSession, flow, showPolicy
       <button className="btn btn-sm" onClick={showPolicy}>IX.br e CDN</button>
     </div>
     <span>São Paulo aprende o mesmo prefixo em duas sessões com próximos saltos distintos. LOCAL_PREF, AS_PATH, origem e MED são iguais.
-      Aumente o custo de A acima de B e depois rompa B. Observe a rota azul após a convergência.
+      Aumente o custo de A acima de B e depois rompa B. Observe em qual rota o tráfego volta a circular após a convergência.
       Desativar apenas o BGP mantém a fibra e o circuito em operação. Distâncias e tempos são ilustrativos.</span>
   </section>;
 }

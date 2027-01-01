@@ -54,3 +54,27 @@ body:has(.map-modal[open]) { overflow: hidden; }
   .map-tools .text-input { max-width: 112px; }
   .map-tools label { flex: auto; }
 }
+
+.topology-legend.traffic-key { gap: 9px; }
+.traffic-scale, .pop-summary, .pop-summary label {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+}
+.traffic-scale .legend-dot { width: 16px; height: 5px; border-radius: 4px; }
+.traffic-key summary { color: var(--accent-primary); cursor: pointer; }
+.traffic-key details { margin-left: auto; line-height: 1.5; }
+.traffic-key details[open] { width: 100%; }
+.pop-summary { max-width: 100%; }
+.pop-summary label { gap: 8px; }
+.pop-summary select.text-input { width: auto; }
+.pop-summary strong { overflow-wrap: anywhere; }
+.pop-summary .pop-alarm { color: var(--status-crit); }
+.pop-summary > span { font-size: .7rem; }
+.map-modal .traffic-key { max-height: 31dvh; overflow: auto; flex: none; }
+@media (max-width: 640px) {
+  .topology-legend.traffic-key { padding: 9px; font-size: .7rem; }
+  .traffic-scale { column-gap: 9px; }
+  .map-modal .pop-summary > span { display: none; }
+}

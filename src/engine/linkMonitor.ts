@@ -36,10 +36,11 @@ export function measureLink(state: NetworkState, link: OpgwLink, delivery?: Deli
       let incoming = 0, outgoing = 0;
       state.circuits.forEach((c, i) => {
         if (c.activePath === 'down' || c.dwdmChannelId !== channel.id) return;
-        if (!routeUsesLink(c.currentRoute, line.id, state.links, c.currentLinkIds)) return;
         const a = c.currentRoute.indexOf(line.from);
         const b = c.currentRoute.indexOf(line.to);
         if (a < 0 || b < 0 || Math.abs(a - b) !== 1) return;
+        if (c.currentLinkIds ? !c.currentLinkIds.includes(line.id)
+          : !routeUsesLink(c.currentRoute, line.id, state.links)) return;
         const north = delivery && c.switchedTransit;
         if (north && delivery.transport !== c.id) return;
         const rate = bandwidthToGbps(c.bandwidth);
@@ -65,4 +66,20 @@ export function measureLink(state: NetworkState, link: OpgwLink, delivery?: Deli
   return { capacity, rx, tx, usage, count: down ? 0 : count, loss, rtt,
     snmp: !down && !snmpOff, cut, down, crowded: !down && peak >= 0.8,
     warning: line.status === 'degraded', budget: cut ? null : budget };
+}
+
+export type LinkSample = ReturnType<typeof measureLink>;
+
+export const trafficBands = {
+  idle: { color: '#8793a4', label: 'Sem tráfego' },
+  low: { color: '#10b981', label: 'Baixo · <30%' },
+  medium: { color: '#eab308', label: 'Médio · 30 a <80%' },
+  high: { color: '#f97316', label: 'Alto · ≥80%' },
+  down: { color: '#ef4444', label: 'Corte ou falha óptica' },
+};
+
+export function trafficBand({ down, usage }: Pick<LinkSample, 'down' | 'usage'>) {
+  if (down) return 'down';
+  const pct = Math.round(usage * 100) / 100;
+  return !usage ? 'idle' : pct < 30 ? 'low' : pct < 80 ? 'medium' : 'high';
 }
