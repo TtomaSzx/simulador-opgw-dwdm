@@ -1,3 +1,5 @@
+import { defaultView, dimensions, type MapView } from '../engine/mapView';
+import { MapViewport } from './MapViewport';
 import { rate, type Delivery } from '../engine/contentDelivery';
 import React from 'react';
 import type {
@@ -10,6 +12,8 @@ import type {
 import { routeUsesLink, getRouteLinks, linkCode } from '../engine/networkSimulation';
 
 interface TopologyMapProps {
+  view?: MapView;
+  onView: (view: MapView) => void;
   onMove: (id: string, x: number, y: number) => void;
   onAdd: () => void;
   delivery?: Delivery;
@@ -28,7 +32,7 @@ interface TopologyMapProps {
 }
 
 export const TopologyMap: React.FC<TopologyMapProps> = ({
-  delivery, onMove, onAdd,
+  delivery, onMove, onAdd, view = defaultView, onView,
   sites,
   links,
   channels,
@@ -41,7 +45,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
   onSelectSite,
   onSelectLink,
 }) => {
-  const [expanded, setExpanded] = React.useState(false);
+  const size = dimensions(view.area);
   const drag = React.useRef<{ id: string; pointer: number; dx: number; dy: number } | null>(null);
   const point = (event: React.PointerEvent<SVGGElement>) => {
     const matrix = event.currentTarget.ownerSVGElement?.getScreenCTM();
@@ -53,18 +57,25 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
 
   const north = circuits.some(c => c.switchedTransit);
   // Use a common orientation even when the return fiber was entered B → A.
+  const pair = (link: OpgwLink) => [link.from, link.to].sort().join('/');
+  const groups = new Map<string, OpgwLink[]>();
+  for (const link of links) {
+    const key = pair(link);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(link);
+  }
   const geometry = new Map(links.map(link => {
     const a = siteMap.get(link.from)!;
     const b = siteMap.get(link.to)!;
-    const group = links.filter(l => (l.from === a.id && l.to === b.id) || (l.to === a.id && l.from === b.id));
+    const group = groups.get(pair(link))!;
     const index = group.indexOf(link) - (group.length - 1) / 2;
     const dx = b.x - a.x, dy = b.y - a.y;
     const length = Math.hypot(dx, dy) || 1;
     const nx = -dy / length, ny = dx / length;
     const offset = index * (group[0].from === a.id ? 1 : -1) * Math.min(118, 250 / group.length);
     const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
-    const midX = Math.min(827, Math.max(73, x + nx * offset));
-    const midY = Math.min(378, Math.max(20, y + ny * offset));
+    const midX = Math.min(size.width - 82, Math.max(82, x + nx * offset));
+    const midY = Math.min(size.height - 42, Math.max(20, y + ny * offset));
     const d = (shift = 0) => {
       const sx = nx * shift, sy = ny * shift;
       return 'M' + (a.x + sx) + ',' + (a.y + sy) + ' Q' +
@@ -79,8 +90,6 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
     <section className="card" aria-label="Topologia da Rede Óptica">
       <div className="card-header">
         <h2 className="card-title">Topologia · Fibras e equipamentos</h2>
-        {sites.length > 0 && <button className="btn btn-sm mobile-zoom" aria-pressed={expanded}
-          onClick={() => setExpanded(v => !v)}>{expanded ? 'Ajustar à tela' : 'Ampliar mapa'}</button>}
         <div className="segmented-control" role="tablist" aria-label="Camada de visualização">
           {(
             [
@@ -108,10 +117,10 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
         <strong>Seu mapa está vazio</strong>
         <span>Crie o primeiro POP e monte o rack equipamento por equipamento.</span>
         <button className="btn btn-primary" onClick={onAdd}>Adicionar primeiro POP</button>
-      </div> : <div className="topology-canvas-wrap">
+      </div> : <MapViewport sites={sites} view={view} change={onView} selectedSiteId={selectedSiteId}>
         <svg
-          viewBox="0 0 900 420"
-          className={'topology-svg' + (expanded ? ' expanded' : '')}
+          viewBox={`0 0 ${size.width} ${size.height}`}
+          className="topology-svg"
           role="img"
           aria-label="Diagrama interativo de enlaces ópticos, canais DWDM e subestações"
         >
@@ -284,17 +293,23 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             const isSelected = link.id === selectedLinkId;
             const { midX, midY, parallel } = geometry.get(link.id)!;
             const showCode = parallel || (link.medium && link.medium !== 'opgw');
+            const compact = Math.abs(from.x - to.x) < (showCode ? 250 : 190) && Math.abs(from.y - to.y) < 170;
+            const width = compact ? 58 : showCode ? 162 : 102;
+            const reading = link.status === 'cut' ? 'LOS' : link.opticalFailure ? 'FALHA' : link.estimatedOsnrDb + 'dB';
+            const label = (showCode ? linkCode(link) + ' · ' : '') + link.distanceKm + 'km · ' + reading;
+            const offsetY = compact && !parallel && Math.abs(from.y - to.y) > 100 ? 21 : 0;
             return (
               <g
-                key={`label-${link.id}`}
-                transform={`translate(${midX}, ${midY + (link.status === 'cut' ? 22 : 0)})`}
+                key={`label-${link.id}`} data-link-label={link.id}
+                transform={`translate(${midX}, ${midY + (link.status === 'cut' ? 22 : offsetY)})`}
                 onClick={() => onSelectLink(link.id)}
                 style={{ cursor: 'pointer' }}
               >
+                <title>{link.name} · {link.distanceKm} km · {reading}</title>
                 <rect
-                  x={showCode ? -72 : -51}
+                  x={-width / 2}
                   y="-11"
-                  width={showCode ? 144 : 102}
+                  width={width}
                   height="22"
                   rx="6"
                   fill={isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
@@ -310,7 +325,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="600"
                   fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-secondary)'}
                 >
-                  {showCode && linkCode(link) + ' · '}{link.distanceKm}km · {link.status === 'cut' ? 'LOS' : link.opticalFailure ? 'FALHA' : `${link.estimatedOsnrDb}dB`}
+                  {compact ? linkCode(link) : label}
                 </text>
               </g>
             );
@@ -438,7 +453,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             );
           })}
         </svg>
-      </div>}
+      </MapViewport>}
 
       {sites.length > 0 && <div className="topology-legend">
         <span className="legend-item">
@@ -462,7 +477,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
           Manobra Ativa
         </span>
         <span style={{ marginLeft: 'auto', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-          Arraste um POP ou use as setas para movê-lo. Selecione uma fibra para inspecionar tráfego e sinal. AÉR = aérea · SUB = subterrânea.
+          Arraste um POP ou use as setas para movê-lo. Selecione uma fibra para inspecionar tráfego e sinal. ADSS · Autossustentado / ESP · Espinado / SUB · Dutos / AÉR · Aéreo genérico.
         </span>
       </div>}
     </section>

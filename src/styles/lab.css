@@ -72,7 +72,6 @@
   .workspace-grid { padding: 10px; gap: 10px; }
   .header-actions, .header-metrics { flex-wrap: wrap; }
   .top-header { padding: 12px; gap: 10px; }
-  .topology-svg { min-height: 0; }
   .topology-legend { gap: 7px; }
   .tab-btn { flex-direction: column; font-size: .68rem; }
   .segmented-control { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
@@ -85,7 +84,6 @@
 .delivery-bar { display: flex; height: 7px; border-radius: 5px; overflow: hidden; }
 .delivery-summary { background: var(--bg-subtle); padding: 8px 10px; border-radius: 6px; }
 
-.mobile-zoom { display: none; }
 .topology-bar {
   display: flex;
   align-items: center;
@@ -140,9 +138,6 @@
   .topology-bar select { flex: 1; }
   .topology-bar .btn { flex: 1 1 auto; padding: 8px 5px; font-size: .74rem; }
   .topology-dialog .text-input { font-size: 16px; }
-  .topology-canvas-wrap { overflow-x: auto; }
-  .topology-svg.expanded { min-width: 780px; }
-  .mobile-zoom { display: inline-flex; }
 }
 .tabs-bar.custom-tabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .topology-bar .start-map { padding: 10px 16px; font-size: .9rem; }

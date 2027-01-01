@@ -1,7 +1,8 @@
+import { addEquipment, blankTopology, updateRack } from './topologyEditor';
 import { createNorthNetwork } from './north';
 import { createInitialNetworkState } from './initialTopology';
 import {
-  createLogEntry,
+  addCircuit, addOpgwLink, createLogEntry,
   cycleOltSplitter,
   recalculateNetworkState,
   setLinkStatus,
@@ -12,6 +13,7 @@ import {
 import type { NetworkState } from './types';
 
 export type ScenarioId =
+  | 'adss'
   | 'north'
   | 'peering'
   | 'edfa'
@@ -34,6 +36,11 @@ export interface PresetScenario {
 }
 
 export const PRESET_SCENARIOS: PresetScenario[] = [
+  {
+    id: 'adss', label: 'Backbone ADSS · 1+1',
+    description: 'Rompa o ADSS e acompanhe a proteção por dutos e cabo aéreo espinado.',
+    focusTab: 'optical', focusSiteId: 'pop-a', focusLinkId: 'fiber-01', focusCircuitId: 'cir-custom-1',
+  },
   {
     id: 'north', label: 'BGP · SP → Rio Branco',
     description: 'Dois transportes independentes, com custos ajustáveis e falhas por trecho.',
@@ -100,7 +107,31 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
   },
 ];
 
+function adssNetwork() {
+  let state = blankTopology();
+  for (const code of ['A', 'B', 'C']) {
+    const { state: next, site } = addEquipment(state, { name: 'POP ' + code, code });
+    state = updateRack(next, site!.id, { type: 'install', spec: code === 'C'
+      ? { kind: 'optical', model: 'ROADM DWDM', label: 'Passagem' }
+      : { kind: 'router', model: code === 'A' ? 'Huawei NE40E' : 'Nokia 7750 SR', asn: 65100, label: 'PE ' + code }
+    }).state;
+  }
+  for (const [from, to, medium, distanceKm, transmissionLine] of [
+    ['pop-a', 'pop-b', 'adss', 140, 'Rodovia'],
+    ['pop-a', 'pop-c', 'underground', 75, 'Centro'],
+    ['pop-c', 'pop-b', 'lashed', 90, 'Via Norte'],
+  ] as const) {
+    state = addOpgwLink(state, { from, to, medium, distanceKm, transmissionLine }).state;
+  }
+  return addCircuit(state, {
+    name: 'Backbone ADSS', client: 'Laboratório', bandwidth: '10G', vlan: 610,
+    sourceSiteId: 'pop-a', targetSiteId: 'pop-b', sourceDevice: state.sites[0].rack![0].id,
+    targetDevice: state.sites[1].rack![0].id, dwdmChannelId: 'ch-23', protectionType: '1+1',
+  }).state;
+}
+
 export function applyPresetScenario(scenarioId: ScenarioId): NetworkState {
+  if (scenarioId === 'adss') return adssNetwork();
   if (scenarioId === 'north' || scenarioId === 'peering') return recalculateNetworkState(createNorthNetwork());
   let state = recalculateNetworkState(createInitialNetworkState());
 
