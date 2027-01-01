@@ -1,3 +1,4 @@
+import type { FiberMedium } from './fiberMedia';
 import type { RackDevice } from './rack';
 import type { SwitchModel } from './equipment';
 
@@ -96,7 +97,7 @@ export interface SiteNode {
 
 export type Amplification = 'none' | 'edfa' | 'raman' | 'hybrid';
 
-export type FiberMedium = 'opgw' | 'aerial' | 'underground';
+export type { FiberMedium } from './fiberMedia';
 
 export interface OpgwLink {
   medium?: FiberMedium;
@@ -181,6 +182,7 @@ export interface NetworkLogEntry {
 }
 
 export interface NetworkState {
+  mapView?: import('./mapView').MapView;
   sites: SiteNode[];
   links: OpgwLink[];
   channels: DwdmChannel[];

@@ -1,3 +1,4 @@
+import { defaultView, dimensions } from './mapView';
 import { buildDevice, type DeviceSpec } from './rack';
 import { INITIAL_CHANNELS } from './initialTopology';
 import { profiles, type SwitchModel } from './equipment';
@@ -22,13 +23,14 @@ function free(sites: SiteNode[], x: number, y: number) {
   return sites.every(s => Math.abs(s.x - x) >= 125 || Math.abs(s.y - y) >= 108);
 }
 
-function placement(sites: SiteNode[]) {
+function placement(sites: SiteNode[], area: number) {
+  const { width, height } = dimensions(area);
   // Start with a pair at opposite ends, then allow two disjoint paths.
   for (const [x, y] of [[150, 195], [750, 195], [450, 65], [450, 330]]) {
     if (free(sites, x, y)) return { x, y };
   }
-  for (const y of [60, 195, 330]) {
-    for (let x = 85; x <= 815; x += 145) {
+  for (let y = 60; y <= height - 78; y += 135) {
+    for (let x = 85; x <= width - 80; x += 145) {
       if (free(sites, x, y)) return { x, y };
     }
   }
@@ -37,8 +39,9 @@ function placement(sites: SiteNode[]) {
 
 export function moveSite(state: NetworkState, id: string, left: number, top: number) {
   if (!Number.isFinite(left) || !Number.isFinite(top)) return state;
-  const x = Math.round(Math.max(80, Math.min(820, left)));
-  const y = Math.round(Math.max(46, Math.min(342, top)));
+  const { width, height } = dimensions(state.mapView?.area ?? 0);
+  const x = Math.round(Math.max(80, Math.min(width - 80, left)));
+  const y = Math.round(Math.max(46, Math.min(height - 78, top)));
   if (!free(state.sites.filter(s => s.id !== id), x, y)) return state;
   return { ...state, sites: state.sites.map(s => s.id === id ? { ...s, x, y } : s) };
 }
@@ -59,8 +62,11 @@ export function addEquipment(state: NetworkState, input: EquipmentInput): {
   if (vlan !== undefined && (!Number.isInteger(vlan) || vlan < 1 || vlan > 4094)) {
     return { state, error: 'A VLAN da OLT deve ser um inteiro entre 1 e 4094.' };
   }
-  const position = placement(state.sites);
-  if (!position) return { state, error: 'Sem posição livre. Arraste os POPs para liberar espaço.' };
+  const view = state.mapView ?? defaultView;
+  let area = view.area;
+  let position = placement(state.sites, area);
+  while (!position) position = placement(state.sites, ++area);
+  if (area !== view.area) state = { ...state, mapView: { ...view, area } };
   const model = input.model;
   if (!model) {
     const site: SiteNode = {

@@ -1,3 +1,4 @@
+import { media } from '../engine/fiberMedia';
 import { PopRack } from './PopRack';
 import { endpoint, session } from '../engine/rack';
 import type { RackAction } from '../engine/topologyEditor';
@@ -27,7 +28,7 @@ import type {
   SiteNode,
 } from '../engine/types';
 import {
-  bandwidthToGbps, media, linkCode, getRouteLinks,
+  bandwidthToGbps, linkCode, getRouteLinks,
   routeUsesLink,
   type AddCircuitInput,
   type AddOpgwLinkInput,
@@ -117,6 +118,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [newLinkTo, setNewLinkTo] = useState(last?.id ?? '');
   const [medium, setMedium] = useState<keyof typeof media>('opgw');
   const [newLinkLine, setNewLinkLine] = useState('');
+  const [attenuation, setAttenuation] = useState('0.21');
   const [newLinkKm, setNewLinkKm] = useState('155');
   const [linkFormError, setLinkFormError] = useState<string | null>(null);
 
@@ -554,7 +556,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onSubmit={(e) => {
                     e.preventDefault();
                     const err = onAddOpgwLink({
-                      medium, from: newLinkFrom,
+                      medium, attenuation: Number(attenuation), from: newLinkFrom,
                       to: newLinkTo,
                       transmissionLine: newLinkLine,
                       distanceKm: Number(newLinkKm),
@@ -570,11 +572,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 >
                   <strong style={{ fontSize: '0.76rem' }}>Criar enlace óptico</strong>
                   <div className="form-field">
-                    <label htmlFor="nl-medium">Tipo de fibra</label>
+                    <label htmlFor="nl-medium">Tipo de instalação</label>
                     <select id="nl-medium" className="text-input" value={medium}
                       onChange={e => setMedium(e.target.value as keyof typeof media)}>
-                      {Object.entries(media).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+                      {Object.entries(media).map(([id, profile]) => <option value={id} key={id}>{profile.label}</option>)}
                     </select>
+                  </div>
+                  <p className="item-sub">{media[medium].description}</p>
+                  <div className="form-field">
+                    <label htmlFor="nl-loss">Atenuação da fibra (dB/km)</label>
+                    <input id="nl-loss" className="text-input mono" type="number" min="0.001" step="any"
+                      required value={attenuation} onChange={e => setAttenuation(e.target.value)} />
+                    <small>Valor didático ajustável conforme a fibra e o comprimento de onda.</small>
                   </div>
                   <p className="item-sub">Para um anel de dois POPs, crie duas rotas físicas independentes entre os mesmos pontos e escolha Proteção 1+1 ao criar o circuito.</p>
                   <div className="form-grid-2">
@@ -656,7 +665,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="item-box-top">
                 <div>
                   <h3 className="item-title">{selectedLink.name}</h3>
-                  <p className="item-sub">{media[selectedLink.medium ?? 'opgw']} · {selectedLink.transmissionLine}</p>
+                  <p className="item-sub">{media[selectedLink.medium ?? 'opgw'].label} · {selectedLink.transmissionLine}</p>
                 </div>
                 <span
                   className={`badge ${
@@ -675,8 +684,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </span>
               </div>
 
+              <p className="item-sub">{media[selectedLink.medium ?? 'opgw'].description}</p>
               <div className="meta-row mono">
                 <span>Distância: {selectedLink.distanceKm} km</span>
+                <span>{selectedLink.baseAttenuationDbPerKm.toLocaleString('pt-BR')} dB/km</span>
                 {selectedLink.status !== 'cut' && <>
                   <span>Perda total: {selectedLink.totalAttenuationDb} dB</span>
                   <span>OSNR: {selectedLink.estimatedOsnrDb} dB</span>

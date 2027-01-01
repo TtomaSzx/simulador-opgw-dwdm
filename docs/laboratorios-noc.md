@@ -22,6 +22,23 @@ Ligue A e B com um enlace de 140 km. Crie dois circuitos de 10G sem proteção. 
 
 O rack usa duas portas funcionais por equipamento e um sistema óptico compartilhado por POP quando instalado. O simulador infere a sessão pelo estado do circuito entre roteadores e compara os ASNs para distinguir iBGP de eBGP. As taxas e portas são simplificações para o exercício. Para comparar custos de transporte, peering e cache, volte a **Simulação → Cenários prontos**.
 
+## Compare ADSS, dutos e aéreo espinado
+
+Abra **Cenários Rápidos → Backbone ADSS · 1+1**. O circuito de 10 Gbps liga os POPs A e B e tem dois caminhos fictícios.
+
+| Enlace | Instalação | Papel |
+| --- | --- | --- |
+| ADSS-01 | Aéreo dielétrico autossustentado | A → B, 140 km, com EDFA |
+| SUB-02 | Subterrâneo em dutos | A → C, 75 km |
+| ESP-03 | Aéreo espinado em cordoalha | C → B, 90 km |
+
+1. Selecione ADSS-01. Com 0,21 dB/km, 2 dB de perdas passivas, TX de 0 dBm e ganho de 18 dB, o RX de referência é −13,4 dBm.
+2. Simule um rompimento. Observe a rota pelo ROADM do POP C e compare o monitor nos três enlaces. O tráfego sai de ADSS-01 e percorre SUB-02 e ESP-03 em sequência.
+3. Rompa ESP-03. O duto permanece íntegro, mas falta um trecho para chegar a B. Repare ADSS-01 e confira o retorno do circuito.
+4. Em um novo mapa, escolha **Enlaces → Novo Enlace → Tipo de instalação**. Compare cabos de mesma distância variando a atenuação por quilômetro. O coeficiente inicial é didático e pode ser alterado no cadastro. A instalação identifica a infraestrutura. Não se atribui uma penalidade de sinal apenas por usar duto, espinamento ou ADSS.
+
+Referências de instalação · [Cabo ADSS](https://fibratech.net.br/wp-content/uploads/2022/07/Cabo-ADSS-3.pdf) e [espinamento e dutos](https://www.caism.unicamp.br/download/ti/cabeamento_estruturado/07-Praticas%20de%20Instalacao.pdf#page=54).
+
 ## Teste duas fibras entre os mesmos POPs
 
 1. Crie um mapa vazio, dois POPs e um roteador em cada um. Selecione a posição U2 no rack A. Escolha o mesmo ASN para os dois roteadores.

@@ -1,3 +1,4 @@
+import { media } from './fiberMedia';
 import { rackIssue } from './rack';
 import { equipSite, type SwitchModel } from './equipment';
 import { ampNames, calculateLinkMetrics } from './optics';
@@ -1061,11 +1062,11 @@ export function adjustRouterOspfCost(
   });
 }
 
-export const media = { opgw: 'OPGW', aerial: 'Terrestre aérea', underground: 'Terrestre subterrânea' };
 export const linkCode = (link: OpgwLink) => link.name.split(' · ')[0];
 
 export interface AddOpgwLinkInput {
   medium?: OpgwLink['medium'];
+  attenuation?: number;
   from: string;
   to: string;
   transmissionLine: string;
@@ -1080,6 +1081,10 @@ export function addOpgwLink(
     return { state, error: 'Selecione dois POPs diferentes.' };
   }
   const medium = input.medium ?? 'opgw';
+  const attenuation = input.attenuation ?? 0.21;
+  if (!Number.isFinite(attenuation) || attenuation <= 0) {
+    return { state, error: 'Informe uma atenuação positiva em dB/km.' };
+  }
   const line = input.transmissionLine.trim();
   if (line && state.links.some(l => (l.medium ?? 'opgw') === medium &&
     l.transmissionLine.toLowerCase() === line.toLowerCase() &&
@@ -1100,13 +1105,13 @@ export function addOpgwLink(
   const newLink: OpgwLink = {
     id: 'fiber-' + nextIdx,
     medium,
-    name: ({ opgw: 'OPGW', aerial: 'AÉR', underground: 'SUB' })[medium] + '-' + nextIdx +
+    name: media[medium].code + '-' + nextIdx +
       ' · ' + siteA.shortCode + ' ↔ ' + siteB.shortCode,
-    transmissionLine: line || media[medium] + ' · Rota ' + nextIdx,
+    transmissionLine: line || 'Rota ' + nextIdx,
     from: input.from,
     to: input.to,
     distanceKm,
-    baseAttenuationDbPerKm: 0.21,
+    baseAttenuationDbPerKm: attenuation,
     extraAttenuationDb: 0,
     status: 'up',
     maxChannels: 40,

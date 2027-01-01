@@ -21,7 +21,14 @@ Também é possível começar em **Novo equipamento** e selecionar **Nova topolo
 
 Em **POP e rack**, toque numa posição livre para instalar um equipamento nela. Toque no painel frontal do equipamento para inspecionar as portas, desligá-lo ou removê-lo. O rack didático cresce em blocos de seis posições. Cada equipamento ocupa uma posição ilustrativa. Equipamentos vinculados a circuitos ou uplinks continuam protegidos contra remoção.
 
-Em **Enlaces → Novo Enlace**, escolha **OPGW**, **Terrestre aérea** ou **Terrestre subterrânea**. Para criar um anel de dois POPs, cadastre duas rotas físicas distintas entre os mesmos locais. Depois crie um circuito com **Proteção 1+1**. A rota mais curta começa como principal. Os códigos AÉR, SUB e OPGW distinguem as fibras no desenho, no monitor, nos circuitos e nas manobras.
+Em **Enlaces → Novo Enlace**, escolha **OPGW**, **ADSS**, **Aéreo espinado**, **Subterrâneo · Dutos** ou **Aéreo · Genérico**. Para criar um anel de dois POPs, cadastre duas rotas físicas distintas entre os mesmos locais. Depois crie um circuito com **Proteção 1+1**. A rota mais curta começa como principal. Os códigos AÉR, ADSS, ESP, SUB e OPGW distinguem as fibras no desenho, no monitor, nos circuitos e nas manobras.
+
+## Como ampliar o mapa
+
+- **Área** aumenta o espaço onde é possível colocar os POPs. A área também cresce automaticamente se o desenho ficar sem espaço. O seletor impede reduções que deixariam POPs de fora.
+- **Altura** ajusta a janela do mapa entre 250 e 900 px. **Tela cheia** ocupa a janela do navegador. Use Esc ou **Sair da tela cheia** para voltar.
+- Use **+** e **−** para mudar o zoom, clique no percentual para voltar a 100% ou selecione **Ajustar tudo** para enquadrar a rede. Arraste o fundo para navegar e os POPs para reposicioná-los. A distância cadastrada e o sinal permanecem iguais.
+- Cada mapa mantém suas escolhas de área, altura e zoom durante a sessão.
 
 ## Monitor do enlace
 
@@ -35,7 +42,7 @@ Em **Simular carga → Ativar teste de carga**, ajuste a capacidade e a demanda 
 
 ## Laboratórios de rede
 
-Em **Cenários Rápidos**, escolha **BGP · SP → Rio Branco** ou **PTT · IX.br + CDN** para abrir o mapa Norte. O cenário **EDFA + Raman · 195 km** abre o orçamento óptico. Clique em um POP para trocar o modelo DATACOM. A aba **OLT & L3** mostra a FiberHome nos POPs de acesso do Sudeste.
+Em **Cenários Rápidos**, abra **Backbone ADSS · 1+1** para testar o corte de uma rota ADSS e a comutação para dutos e cabo espinado. Escolha **BGP · SP → Rio Branco** ou **PTT · IX.br + CDN** para abrir o mapa Norte. O cenário **EDFA + Raman · 195 km** abre o orçamento óptico. Clique em um POP para trocar o modelo DATACOM. A aba **OLT & L3** mostra a FiberHome nos POPs de acesso do Sudeste.
 
 O [roteiro de laboratório](docs/laboratorios-noc.md) contém exercícios, resultados esperados, critérios de diagnóstico e referências. Ao escolher outro cenário, a simulação em memória volta às condições iniciais dele.
 

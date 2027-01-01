@@ -17,7 +17,7 @@ import {
   advanceManeuverStep,
   cancelManeuver,
   cycleOltSplitter,
-  getAvailableRoutesForCircuit, routeIds, sameLinks,
+  getAvailableRoutesForCircuit, routeIds, sameLinks, getRouteLinks, linkCode,
   recalculateNetworkState,
   setLinkStatus,
   setAmplification,
@@ -146,6 +146,7 @@ export function App() {
   };
 
   const monitored = network.links.find(l => l.id === selectedLinkId) ?? network.links[0];
+  const adssCircuit = activeScenarioId === 'adss' ? network.circuits[0] : undefined;
   const flow = contentDelivery(network, policy);
   const handlePolicy = (patch: Partial<ContentPolicy>) => {
     const next = { ...policy, ...patch };
@@ -247,7 +248,7 @@ export function App() {
       handleRunScenario(demo);
       return;
     }
-    if (north || chapterId === 5) handleReset();
+    if (north || !network.sites.some(s => s.id === 'sp') || chapterId === 5) handleReset();
     if (chapterId === 1) {
       setLayerMode('opgw');
       setInspectorTab('optical');
@@ -371,8 +372,17 @@ export function App() {
               handleSelectLink(id);
               setNetwork(prev => setLinkStatus(prev, id, cut ? 'cut' : 'up'));
             }} />}
+          {adssCircuit && <section className="card lab north-lab">
+            <strong>Backbone ADSS · POP A → POP B</strong>
+            <span>Rompa o ADSS de 140 km na aba Enlaces. Confira o tráfego em SUB-02 e ESP-03 via POP C.
+              Depois, rompa uma dessas fibras para testar a perda dos dois caminhos.</span>
+            <b>Rota ativa · {getRouteLinks(adssCircuit.currentRoute, network.links, adssCircuit.currentLinkIds)
+              .map(linkCode).join(' → ') || 'Serviço interrompido'}</b>
+          </section>}
           <TopologyMap
             key={mapName}
+            view={network.mapView}
+            onView={mapView => setNetwork(prev => ({ ...prev, mapView }))}
             onMove={(id, x, y) => setNetwork(prev => moveSite(prev, id, x, y))}
             onAdd={() => setEditor('pop')}
             delivery={north ? flow : undefined}
@@ -413,7 +423,7 @@ export function App() {
 
         <InspectorPanel
           key={JSON.stringify([mapName, activeScenarioId, network.sites.length])}
-          custom={custom}
+          custom={custom || network.sites.every(s => s.rack)}
           onAddPop={() => setEditor('pop')}
           onRack={changeRack}
           onAddEquipment={unit => { setRackUnit(unit); setEditor('equipment'); }}
