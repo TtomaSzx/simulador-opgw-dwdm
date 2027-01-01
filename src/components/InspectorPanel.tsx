@@ -27,7 +27,7 @@ import type {
   SiteNode,
 } from '../engine/types';
 import {
-  bandwidthToGbps,
+  bandwidthToGbps, media, linkCode, getRouteLinks,
   routeUsesLink,
   type AddCircuitInput,
   type AddOpgwLinkInput,
@@ -40,7 +40,7 @@ interface InspectorPanelProps {
   custom: boolean;
   onAddPop: () => void;
   onRack: (id: string, action: RackAction) => string | undefined;
-  onAddEquipment: () => void;
+  onAddEquipment: (unit?: number) => void;
   peeringPanel: React.ReactNode;
   onSwitchModel: (id: string, model: SwitchModel) => void;
   onAmplification: (id: string, mode: Amplification) => void;
@@ -115,6 +115,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [showNewLink, setShowNewLink] = useState(false);
   const [newLinkFrom, setNewLinkFrom] = useState(sites.at(-2)?.id ?? '');
   const [newLinkTo, setNewLinkTo] = useState(last?.id ?? '');
+  const [medium, setMedium] = useState<keyof typeof media>('opgw');
   const [newLinkLine, setNewLinkLine] = useState('');
   const [newLinkKm, setNewLinkKm] = useState('155');
   const [linkFormError, setLinkFormError] = useState<string | null>(null);
@@ -175,7 +176,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           onClick={() => onChangeTab('optical')}
         >
           <Radio size={14} />
-          OPGW/DWDM
+          Enlaces
         </button>
         <button
           type="button"
@@ -202,7 +203,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="inspector-body" key={activeTab}>
         {sites.length < 2 && <section className="lab item-box">
           <strong>{first ? 'Adicione o segundo POP' : 'Comece pelo primeiro POP'}</strong>
-          <span>Instale os equipamentos, conecte dois pontos por um enlace OPGW e provisione um circuito.</span>
+          <span>Instale os equipamentos, conecte dois pontos por fibra e provisione um circuito.</span>
           <button className="btn btn-primary" onClick={onAddPop}>{first ? 'Adicionar outro POP' : 'Criar POP'}</button>
         </section>}
         {sites.length >= 2 && !links.length && activeTab !== 'optical' && <section className="lab item-box">
@@ -459,6 +460,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       {circuit.activePath === 'down'
                         ? 'Sem caminho disponível'
                         : formatRoute(circuit.currentRoute)}
+                      {circuit.activePath !== 'down' && <small className="route-codes">
+                        {getRouteLinks(circuit.currentRoute, links, circuit.currentLinkIds).map(linkCode).join(' → ')}
+                      </small>}
                     </span>
                     {circuit.activePath !== 'down' && (
                       <span className="mono" style={{ marginLeft: 8, color: 'var(--text-muted)' }}>
@@ -467,6 +471,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     )}
                   </div>
 
+                  {circuit.protectionType === '1+1' && <p className="item-sub">
+                    Principal · {getRouteLinks(circuit.workingPath, links, circuit.workingLinkIds).map(linkCode).join(' → ')}
+                    <br />Proteção · {getRouteLinks(circuit.protectionPath, links, circuit.protectionLinkIds).map(linkCode).join(' → ')}
+                  </p>}
                   {(src || dst) && <p className="item-sub">
                     {src?.label ?? siteMap.get(circuit.sourceSiteId)?.shortCode} → {dst?.label ?? siteMap.get(circuit.targetSiteId)?.shortCode}
                   </p>}
@@ -523,7 +531,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="item-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <h3 className="item-title" style={{ margin: 0 }}>
-                  Enlaces OPGW
+                  Enlaces • DWDM
                 </h3>
                 <button
                   type="button"
@@ -546,7 +554,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onSubmit={(e) => {
                     e.preventDefault();
                     const err = onAddOpgwLink({
-                      from: newLinkFrom,
+                      medium, from: newLinkFrom,
                       to: newLinkTo,
                       transmissionLine: newLinkLine,
                       distanceKm: Number(newLinkKm),
@@ -556,10 +564,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       return;
                     }
                     setLinkFormError(null);
+                    setNewLinkLine('');
                     setShowNewLink(false);
                   }}
                 >
-                  <strong style={{ fontSize: '0.76rem' }}>Criar Novo Enlace OPGW</strong>
+                  <strong style={{ fontSize: '0.76rem' }}>Criar enlace óptico</strong>
+                  <div className="form-field">
+                    <label htmlFor="nl-medium">Tipo de fibra</label>
+                    <select id="nl-medium" className="text-input" value={medium}
+                      onChange={e => setMedium(e.target.value as keyof typeof media)}>
+                      {Object.entries(media).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+                    </select>
+                  </div>
+                  <p className="item-sub">Para um anel de dois POPs, crie duas rotas físicas independentes entre os mesmos pontos e escolha Proteção 1+1 ao criar o circuito.</p>
                   <div className="form-grid-2">
                     <div className="form-field">
                       <label htmlFor="nl-from">De</label>
@@ -588,9 +605,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </select>
                     </div>
                     <div className="form-field">
-                      <label htmlFor="nl-line">Linha de Transmissão</label>
+                      <label htmlFor="nl-line">Nome da rota</label>
                       <input
-                        id="nl-line" placeholder="Opcional"
+                        id="nl-line" placeholder="Ex. Via Norte" maxLength={48}
                         className="text-input"
                         value={newLinkLine}
                         onChange={(e) => setNewLinkLine(e.target.value)}
@@ -601,7 +618,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <input
                         id="nl-km" required
                         type="number"
-                        min={5}
+                        min={0.1} step={0.1}
                         max={800}
                         className="text-input mono"
                         value={newLinkKm}
@@ -615,7 +632,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </span>
                   )}
                   <button type="submit" className="btn btn-sm btn-primary">
-                    Adicionar Enlace OPGW
+                    Adicionar enlace
                   </button>
                 </form>
               )}
@@ -630,7 +647,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className={`btn btn-sm ${l.id === selectedLink.id ? 'btn-primary' : ''}`}
                   onClick={() => onSelectLink(l.id)}
                 >
-                  {siteMap.get(l.from)?.shortCode}–{siteMap.get(l.to)?.shortCode}
+                  {linkCode(l)} · {siteMap.get(l.from)?.shortCode}–{siteMap.get(l.to)?.shortCode}
                 </button>
               ))}
             </div>
@@ -639,7 +656,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="item-box-top">
                 <div>
                   <h3 className="item-title">{selectedLink.name}</h3>
-                  <p className="item-sub">{selectedLink.transmissionLine}</p>
+                  <p className="item-sub">{media[selectedLink.medium ?? 'opgw']} · {selectedLink.transmissionLine}</p>
                 </div>
                 <span
                   className={`badge ${
@@ -651,7 +668,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   }`}
                 >
                   {selectedLink.opticalFailure ? 'Falha óptica' : selectedLink.status === 'up'
-                    ? 'OPGW Íntegro'
+                    ? 'Fibra íntegra'
                     : selectedLink.status === 'degraded'
                       ? 'Alerta óptico'
                       : 'Rompido (LOS)'}
@@ -692,11 +709,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onClick={() => onSetLinkStatus(selectedLink.id, 'up')}
                 >
                   <Wrench size={13} />
-                  Reparar OPGW
+                  Reparar enlace
                 </button>
               </div>
             </div>
 
+            <button className="btn btn-sm" onClick={() => {
+              const monitor = document.getElementById('link-monitor');
+              monitor?.focus({ preventScroll: true });
+              monitor?.scrollIntoView({ block: 'center' });
+            }}>Ver tráfego, conectividade e sinal</button>
             <OpticalLab link={selectedLink} links={links} circuits={circuits} onChange={onAmplification} />
             <div className="item-box">
               <h3 className="item-title">Canais DWDM &amp; Capacidade</h3>
@@ -709,7 +731,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     (c) =>
                       c.dwdmChannelId === ch.id &&
                       c.activePath !== 'down' &&
-                      routeUsesLink(c.currentRoute, selectedLink.id, links)
+                      routeUsesLink(c.currentRoute, selectedLink.id, links, c.currentLinkIds)
                   );
                   const usedGbps = circuitsInChannel.reduce(
                     (sum, c) => sum + bandwidthToGbps(c.bandwidth),
@@ -805,7 +827,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
               <SwitchPanel site={selectedSite} changeModel={onSwitchModel} toggle={onTogglePortStatus} />
               <p className="item-sub">
-                Desligue uma porta ou clique em uma VLAN abaixo para simular como erros de configuração L2 derrubam o circuito mesmo com o cabo OPGW íntegro.
+                Desligue uma porta ou clique em uma VLAN abaixo para simular como erros de configuração L2 derrubam o circuito mesmo com a fibra íntegra.
               </p>
             </div>
 

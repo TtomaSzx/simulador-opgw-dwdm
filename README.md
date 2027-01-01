@@ -11,11 +11,27 @@ Clique em **Nova topologia** na barra acima do mapa. Dê um nome à simulação 
 
 1. Use **Novo POP** para criar cada local com nome e sigla. O rack começa vazio. Arraste os POPs ou use as setas do teclado para organizar o desenho.
 2. Clique em **Novo equipamento**. Escolha o POP, o tipo e o modelo. Repita para instalar outros equipamentos no mesmo local. Em **POP e rack**, conecte a OLT a um switch local. Roteadores também podem ir direto à linha.
-3. Com dois POPs, use **Criar primeiro enlace** e informe a distância de 5 a 800 km. A posição no desenho não altera a distância. Configure EDFA e Raman no enlace. Instale MUX ou ROADM nos POPs intermediários.
+3. Com dois POPs, use **Criar primeiro enlace** e informe a distância de 0,1 a 800 km. A posição no desenho não altera a distância. Configure EDFA e Raman no enlace. Instale MUX ou ROADM nos POPs intermediários.
 4. Em **Criar primeiro circuito**, escolha os equipamentos das duas pontas, a banda, o canal e a VLAN. Use a mesma VLAN da OLT quando ela for a ponta de acesso. Para proteção 1+1, crie uma segunda rota sem enlaces em comum com a principal.
 5. Use **Simulação** para alternar entre mapas ou voltar a **Cenários prontos**, onde ficam os exemplos de custos BGP, IX.br e CDN. **Recarregar ou fechar a página descarta as simulações criadas.**
 
 Também é possível começar em **Novo equipamento** e selecionar **Nova topologia do zero** para criar o mapa e o primeiro POP junto com o equipamento.
+
+## Rack e redundância entre dois POPs
+
+Em **POP e rack**, toque numa posição livre para instalar um equipamento nela. Toque no painel frontal do equipamento para inspecionar as portas, desligá-lo ou removê-lo. O rack didático cresce em blocos de seis posições. Cada equipamento ocupa uma posição ilustrativa. Equipamentos vinculados a circuitos ou uplinks continuam protegidos contra remoção.
+
+Em **Enlaces → Novo Enlace**, escolha **OPGW**, **Terrestre aérea** ou **Terrestre subterrânea**. Para criar um anel de dois POPs, cadastre duas rotas físicas distintas entre os mesmos locais. Depois crie um circuito com **Proteção 1+1**. A rota mais curta começa como principal. Os códigos AÉR, SUB e OPGW distinguem as fibras no desenho, no monitor, nos circuitos e nas manobras.
+
+## Monitor do enlace
+
+Selecione um trecho no mapa ou no seletor do **Monitor do enlace**, logo abaixo do mapa. Também é possível abrir o monitor em **Enlaces → Ver tráfego, conectividade e sinal**.
+
+- **Tráfego** mostra RX e TX a partir do primeiro POP da seta. A ocupação usa o maior dos dois sentidos. A capacidade automática soma os canais do catálogo (220 Gbps). O painel de canais continua mostrando a banda provisionada.
+- **Conectividade** estima o RTT do trecho e a perda de ping. Use **Simular carga → Simular falha SNMP** para isolar uma falha de gerência.
+- **Sinal óptico** compara o TX de referência com o RX da seção simulada e mostra margem, perda e OSNR. Em LOS, os valores de recepção ficam sem leitura.
+
+Em **Simular carga → Ativar teste de carga**, ajuste a capacidade e a demanda por sentido. O teste é local. Selecione **Voltar aos circuitos** para acompanhar as rotas novamente. Todas as amostras são fictícias e não há consultas externas de monitoramento.
 
 ## Laboratórios de rede
 
@@ -67,7 +83,7 @@ Os diagramas vetoriais editáveis (`.svg`) prontos para importação direta no F
 - **OLTs GPON / XGS-PON**: Portas PON (`UP`/`DOWN`) em OLTs FiberHome AN6000-7 em SP-Centro, Campinas e Rio de Janeiro, com ajuste de splitter (`1:16`, `1:32`, `1:64`), cálculo estimado de RX médio das ONUs e contagem de ONUs online.
 - **Roteadores L3 / OSPF / BGP**: Roteadores PE/Agregação com `ASN`, `Loopback IP`, subinterfaces L3 (`UP`/`DOWN`), ajuste de custo OSPF com **recálculo dinâmico de rota** (Dijkstra estimado) e sessões BGP (`Established` / `Down`) inferidas a partir das interfaces e circuitos ativos.
 - **Capacidade de Canais DWDM (λ)**: Barra de ocupação por enlace (`Gbps usados / taxa do transponder`) e alerta visual quando um canal é sobrecarregado.
-- **Criação Customizada**: Formulários para criar **novos circuitos** (com provisionamento automático de VLAN nos switches), **novos enlaces OPGW** e **VLANs customizadas** (`1–4094`) por porta.
+- **Criação Customizada**: Formulários para criar **novos circuitos** (com provisionamento automático de VLAN nos switches), **enlaces OPGW ou terrestres** e **VLANs customizadas** (`1–4094`) por porta.
 - **Cenários Rápidos de Falha e Manutenção**: Botões prontos para demonstrar *Tempestade (Duplo Corte)*, *Erro Humano de VLAN*, *Queda em OLT GPON*, *Atenuação Óptica Alta* e *Manutenção Programada*.
 - **Comutação Automática (Proteção 1+1)**: Simulação de rompimento de fibra (`LOS`) com comutação simulada (`~18 ms`, referência `< 50 ms`) vs. interrupção de circuitos sem proteção.
 - **Manobras entre Transportes (Make-Before-Break)**: Fluxo guiado em 4 etapas (Validação → Pré-provisionamento → Cutover simulado com revalidação → Liberação do trecho antigo).

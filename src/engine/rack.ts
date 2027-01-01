@@ -10,6 +10,7 @@ export const catalog = {
 export const kinds = { switch: 'Switch', olt: 'OLT', router: 'Roteador', optical: 'Transporte óptico' };
 export type Kind = keyof typeof catalog;
 export interface DeviceSpec {
+  unit?: number;
   kind: Kind;
   model: string;
   label: string;
@@ -19,6 +20,7 @@ export interface DeviceSpec {
   uplink?: string;
 }
 export interface RackDevice extends DeviceSpec {
+  unit: number;
   id: string;
   online: boolean;
   ports: { name: string; up: boolean }[];
@@ -30,8 +32,23 @@ export function deviceRate(d: DeviceSpec) {
   return parseInt(rates[rates.length - 1]);
 }
 
+// The teaching rack grows in groups of six. Installed units keep their positions.
+export function rackSize(rack: RackDevice[]) {
+  return Math.ceil(Math.max(6, ...rack.map(d => d.unit)) / 6) * 6;
+}
+
+export function freeUnits(rack: RackDevice[]) {
+  const size = rackSize(rack);
+  const height = size + (rack.length === size ? 6 : 0);
+  return Array.from({ length: height }, (_, i) => height - i)
+    .filter(n => !rack.some(device => device.unit === n));
+}
+
 export function buildDevice(site: SiteNode, spec: DeviceSpec): RackDevice | string {
   const rack = site.rack ?? [];
+  const available = freeUnits(rack);
+  const unit = spec.unit ?? available[0];
+  if (!available.includes(unit)) return 'Posição indisponível no rack.';
   let label = spec.label.trim();
   const exists = (name: string) => rack.some(d => d.label.toLocaleLowerCase() === name.toLocaleLowerCase());
   if (!label) {
@@ -56,7 +73,7 @@ export function buildDevice(site: SiteNode, spec: DeviceSpec): RackDevice | stri
   };
   let n = 1;
   while (rack.some(d => d.id === site.id + '-dev-' + n)) n++;
-  return { ...spec, label, id: site.id + '-dev-' + n, online: true,
+  return { ...spec, unit, label, id: site.id + '-dev-' + n, online: true,
     ports: names[spec.kind].map(name => ({ name, up: true })) };
 }
 

@@ -34,24 +34,25 @@ export function createLogEntry(
 export function findLinkBetween(
   links: OpgwLink[],
   siteA: string,
-  siteB: string
+  siteB: string,
+  id?: string
 ): OpgwLink | undefined {
   return links.find(
-    (l) => (l.from === siteA && l.to === siteB) || (l.from === siteB && l.to === siteA)
+    (l) => (!id || l.id === id) && ((l.from === siteA && l.to === siteB) || (l.from === siteB && l.to === siteA))
   );
 }
 
-export function getRouteLinks(route: string[], links: OpgwLink[]): OpgwLink[] {
+export function getRouteLinks(route: string[], links: OpgwLink[], ids?: string[]): OpgwLink[] {
   const result: OpgwLink[] = [];
   for (let i = 0; i < route.length - 1; i++) {
-    const link = findLinkBetween(links, route[i], route[i + 1]);
+    const link = findLinkBetween(links, route[i], route[i + 1], ids?.[i]);
     if (link) result.push(link);
   }
   return result;
 }
 
-export function routeUsesLink(route: string[], linkId: string, links: OpgwLink[]): boolean {
-  return getRouteLinks(route, links).some((l) => l.id === linkId);
+export function routeUsesLink(route: string[], linkId: string, links: OpgwLink[], ids?: string[]): boolean {
+  return getRouteLinks(route, links, ids).some((l) => l.id === linkId);
 }
 
 export function setAmplification(state: NetworkState, linkId: string, mode: Amplification) {
@@ -74,11 +75,11 @@ export function setSwitchModel(state: NetworkState, siteId: string, model: Switc
   });
 }
 
-export function calculateRouteLatencyMs(route: string[], links: OpgwLink[]): number {
-  const routeLinks = getRouteLinks(route, links);
+export function calculateRouteLatencyMs(route: string[], links: OpgwLink[], ids?: string[]): number {
+  const routeLinks = getRouteLinks(route, links, ids);
   const totalKm = routeLinks.reduce((sum, l) => sum + l.distanceKm, 0);
   // ~5 microseconds per km in optical fiber
-  return Number((totalKm * 0.005).toFixed(2));
+  return Number((totalKm * 0.005).toFixed(totalKm < 2 ? 4 : 2));
 }
 
 export function checkSiteSwitchForCircuit(
@@ -151,9 +152,10 @@ export function checkRouteHealth(
   route: string[],
   circuit: Circuit,
   sites: SiteNode[],
-  links: OpgwLink[]
+  links: OpgwLink[],
+  ids?: string[]
 ): { ok: boolean; reason?: string; warning?: string } {
-  if (route.length < 2) {
+  if (route.length < 2 || (ids && ids.length !== route.length - 1)) {
     return { ok: false, reason: 'Rota inválida.' };
   }
 
@@ -171,9 +173,9 @@ export function checkRouteHealth(
 
   const degradedWarnings: string[] = [];
 
-  // Check physical OPGW links along the route
+  // Check the exact fiber chosen for each hop.
   for (let i = 0; i < route.length - 1; i++) {
-    const link = findLinkBetween(links, route[i], route[i + 1]);
+    const link = findLinkBetween(links, route[i], route[i + 1], ids?.[i]);
     if (!link) {
       return { ok: false, reason: `Enlace ausente entre ${route[i]} e ${route[i + 1]}.` };
     }
@@ -238,7 +240,8 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
   const updatedCircuits = state.circuits.map((circuit) => {
     const prevActive = circuit.activePath;
     const primaryRoute = circuit.maneuveredPath ?? circuit.workingPath;
-    const primaryCheck = checkRouteHealth(primaryRoute, circuit, state.sites, updatedLinks);
+    const primaryIds = circuit.maneuveredPath ? circuit.maneuveredLinkIds : circuit.workingLinkIds;
+    const primaryCheck = checkRouteHealth(primaryRoute, circuit, state.sites, updatedLinks, primaryIds);
 
     if (primaryCheck.ok) {
       const nextActive: Circuit['activePath'] = circuit.maneuveredPath ? 'maneuver' : 'working';
@@ -252,21 +255,29 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
         );
       } else if (prevActive === 'down') {
         newLogs.unshift(
-          createLogEntry('success', 'OPGW', `${circuit.name}: conectividade restabelecida.`)
+          createLogEntry('success', 'FIBRA', `${circuit.name}: conectividade restabelecida.`)
         );
       }
       return {
         ...circuit,
         activePath: nextActive,
         currentRoute: primaryRoute,
-        latencyMs: calculateRouteLatencyMs(primaryRoute, updatedLinks),
+        currentLinkIds: primaryIds,
+        latencyMs: calculateRouteLatencyMs(primaryRoute, updatedLinks, primaryIds),
         downReason: primaryCheck.warning,
       };
     }
 
     // Primary failed — check 1+1 protection
     if (circuit.protectionType === '1+1') {
-      const protCheck = checkRouteHealth(circuit.protectionPath, circuit, state.sites, updatedLinks);
+      // If a planned cutover selected the reserve, the original working fiber is now the fallback.
+      const swapped = circuit.maneuveredPath && sameLinks(
+        routeIds(primaryRoute, updatedLinks, primaryIds),
+        routeIds(circuit.protectionPath, updatedLinks, circuit.protectionLinkIds)
+      );
+      const fallback = swapped ? circuit.workingPath : circuit.protectionPath;
+      const fallbackIds = swapped ? circuit.workingLinkIds : circuit.protectionLinkIds;
+      const protCheck = checkRouteHealth(fallback, circuit, state.sites, updatedLinks, fallbackIds);
       if (protCheck.ok) {
         if (prevActive !== 'protection') {
           newLogs.unshift(
@@ -280,8 +291,9 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
         return {
           ...circuit,
           activePath: 'protection' as const,
-          currentRoute: circuit.protectionPath,
-          latencyMs: calculateRouteLatencyMs(circuit.protectionPath, updatedLinks),
+          currentRoute: fallback,
+          currentLinkIds: fallbackIds,
+          latencyMs: calculateRouteLatencyMs(fallback, updatedLinks, fallbackIds),
           switchoverTimeMs: 18,
           downReason: protCheck.warning
             ? `${primaryCheck.reason} | ${protCheck.warning}`
@@ -295,7 +307,7 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
       newLogs.unshift(
         createLogEntry(
           'critical',
-          'OPGW',
+          'FIBRA',
           `${circuit.name}: circuito INTERROMPIDO — ${primaryCheck.reason}`
         )
       );
@@ -305,6 +317,7 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
       ...circuit,
       activePath: 'down' as const,
       currentRoute: [],
+      currentLinkIds: [],
       latencyMs: 0,
       downReason: primaryCheck.reason,
     };
@@ -393,7 +406,7 @@ export function setLinkStatus(
     links: state.links.map((l) =>
       l.id === linkId ? { ...l, status, extraAttenuationDb } : l
     ),
-    logs: [createLogEntry(severity, 'OPGW', logMsg), ...state.logs],
+    logs: [createLogEntry(severity, target.medium && target.medium !== 'opgw' ? 'FIBRA' : 'OPGW', logMsg), ...state.logs],
   };
 
   return recalculateNetworkState(nextState);
@@ -473,50 +486,38 @@ export function togglePortVlan(
 export interface AlternateRouteOption {
   label: string;
   path: string[];
+  linkIds: string[];
   distanceKm: number;
   isHealthy: boolean;
 }
 
-function discoverSimplePaths(
-  sourceId: string,
-  targetId: string,
-  links: OpgwLink[],
-  maxPaths = 4
-): string[][] {
-  const adj = new Map<string, string[]>();
-  for (const link of links) {
-    if (!adj.has(link.from)) adj.set(link.from, []);
-    if (!adj.has(link.to)) adj.set(link.to, []);
-    adj.get(link.from)!.push(link.to);
-    adj.get(link.to)!.push(link.from);
-  }
+export function routeIds(path: string[], links: OpgwLink[], ids?: string[]) {
+  return ids ?? getRouteLinks(path, links).map(l => l.id);
+}
 
-  const found: string[][] = [];
-  const dfs = (node: string, path: string[], visited: Set<string>) => {
-    if (path.length > 5) return;
-    if (node === targetId) {
-      found.push([...path]);
+export function sameLinks(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+interface PhysicalRoute { path: string[]; linkIds: string[] }
+
+function discoverSimplePaths(source: string, target: string, links: OpgwLink[]): PhysicalRoute[] {
+  const found: (PhysicalRoute & { km: number })[] = [];
+  const visit = (node: string, path: string[], linkIds: string[], km: number) => {
+    if (path.length > 5 || found.length >= 128) return;
+    if (node === target) {
+      found.push({ path, linkIds, km });
       return;
     }
-    const neighbors = adj.get(node) ?? [];
-    for (const next of neighbors) {
-      if (visited.has(next)) continue;
-      visited.add(next);
-      path.push(next);
-      dfs(next, path, visited);
-      path.pop();
-      visited.delete(next);
+    for (const link of links) {
+      const next = node === link.from ? link.to : node === link.to ? link.from : undefined;
+      if (next && !path.includes(next)) {
+        visit(next, [...path, next], [...linkIds, link.id], km + link.distanceKm);
+      }
     }
   };
-
-  dfs(sourceId, [sourceId], new Set([sourceId]));
-  found.sort((a, b) => {
-    const distA = getRouteLinks(a, links).reduce((s, l) => s + l.distanceKm, 0);
-    const distB = getRouteLinks(b, links).reduce((s, l) => s + l.distanceKm, 0);
-    return distA - distB;
-  });
-
-  return found.slice(0, maxPaths);
+  visit(source, [source], [], 0);
+  return found.sort((a, b) => a.km - b.km).slice(0, 8);
 }
 
 export function getAvailableRoutesForCircuit(
@@ -526,13 +527,14 @@ export function getAvailableRoutesForCircuit(
   const circuit = state.circuits.find((c) => c.id === circuitId);
   if (!circuit) return [];
 
-  const candidates: { label: string; path: string[] }[] = [];
+  const candidates: (PhysicalRoute & { label: string })[] = [];
   const seenKeys = new Set<string>();
-  const pushCandidate = (label: string, path: string[]) => {
-    const key = path.join('->');
+  const pushCandidate = (label: string, path: string[], ids?: string[]) => {
+    const linkIds = routeIds(path, state.links, ids);
+    const key = JSON.stringify(linkIds);
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
-    candidates.push({ label, path });
+    candidates.push({ label, path, linkIds });
   };
 
   if (circuit.sourceSiteId === 'sp' && circuit.targetSiteId === 'rj') {
@@ -548,25 +550,23 @@ export function getAvailableRoutesForCircuit(
   }
 
   // Include provisioned paths even for chains longer than the discovery depth.
-  if (candidates.length === 0) {
-    pushCandidate('Rota principal', circuit.workingPath);
-    if (circuit.protectionType === '1+1') pushCandidate('Proteção 1+1', circuit.protectionPath);
-  }
+  pushCandidate('Rota principal', circuit.workingPath, circuit.workingLinkIds);
+  if (circuit.protectionType === '1+1') pushCandidate('Proteção 1+1', circuit.protectionPath, circuit.protectionLinkIds);
 
-  // Also include dynamically discovered paths (for custom circuits or newly added OPGW links)
   const discovered = discoverSimplePaths(circuit.sourceSiteId, circuit.targetSiteId, state.links);
   const siteMap = new Map(state.sites.map((s) => [s.id, s]));
-  for (const path of discovered) {
+  for (const { path, linkIds } of discovered) {
     const readable = path.map((id) => siteMap.get(id)?.shortCode ?? id.toUpperCase()).join(' → ');
-    pushCandidate(`Rota OPGW (${readable})`, path);
+    pushCandidate(`Rota (${readable})`, path, linkIds);
   }
 
   return candidates.map((cand) => {
-    const routeLinks = getRouteLinks(cand.path, state.links);
+    const routeLinks = getRouteLinks(cand.path, state.links, cand.linkIds);
     const distanceKm = routeLinks.reduce((sum, l) => sum + l.distanceKm, 0);
-    const health = checkRouteHealth(cand.path, circuit, state.sites, state.links);
+    const health = checkRouteHealth(cand.path, circuit, state.sites, state.links, cand.linkIds);
     return {
       ...cand,
+      label: cand.label + ' · ' + routeLinks.map(linkCode).join(' / '),
       distanceKm,
       isHealthy: health.ok,
     };
@@ -577,12 +577,13 @@ export function startManeuver(
   state: NetworkState,
   circuitId: string,
   targetPath: string[],
-  targetTransportLabel: string
+  targetTransportLabel: string,
+  targetLinkIds?: string[]
 ): NetworkState {
   const circuit = state.circuits.find((c) => c.id === circuitId);
   if (!circuit) return state;
 
-  const health = checkRouteHealth(targetPath, circuit, state.sites, state.links);
+  const health = checkRouteHealth(targetPath, circuit, state.sites, state.links, targetLinkIds);
   const validationMessage = !health.ok
     ? `Bloqueio na rota destino: ${health.reason}`
     : health.warning
@@ -594,6 +595,7 @@ export function startManeuver(
     activeManeuver: {
       circuitId,
       targetPath,
+      targetLinkIds,
       targetTransportLabel,
       step: 1,
       completed: false,
@@ -642,7 +644,8 @@ export function advanceManeuverStep(state: NetworkState): NetworkState {
       maneuver.targetPath,
       circuit,
       state.sites,
-      state.links
+      state.links,
+      maneuver.targetLinkIds
     );
     if (!cutoverHealth.ok) {
       return {
@@ -665,12 +668,14 @@ export function advanceManeuverStep(state: NetworkState): NetworkState {
 
     // Cutover: migrate active traffic to targetPath
     const isReturningToOriginal =
-      JSON.stringify(maneuver.targetPath) === JSON.stringify(circuit.workingPath);
+      sameLinks(routeIds(maneuver.targetPath, state.links, maneuver.targetLinkIds),
+        routeIds(circuit.workingPath, state.links, circuit.workingLinkIds));
 
     const updatedCircuits = state.circuits.map((c) =>
       c.id === circuit.id
         ? {
             ...c,
+            maneuveredLinkIds: isReturningToOriginal ? undefined : maneuver.targetLinkIds,
             maneuveredPath: isReturningToOriginal ? undefined : maneuver.targetPath,
           }
         : c
@@ -886,7 +891,7 @@ export function getChannelUsageOnLink(
     (c) =>
       c.dwdmChannelId === channelId &&
       c.activePath !== 'down' &&
-      routeUsesLink(c.currentRoute, linkId, state.links)
+      routeUsesLink(c.currentRoute, linkId, state.links, c.currentLinkIds)
   );
   const usedGbps = circuits.reduce((sum, c) => sum + bandwidthToGbps(c.bandwidth), 0);
   const utilizationPct = capacityGbps > 0 ? Math.round((usedGbps / capacityGbps) * 100) : 0;
@@ -900,14 +905,14 @@ export function getChannelUsageOnLink(
   };
 }
 
-export function findLowestCostPath(
+export function findLowestCostRoute(
   sourceId: string,
   targetId: string,
   links: OpgwLink[],
   options?: { excludedLinkIds?: Set<string>; linkExtraCost?: Map<string, number> }
-): string[] | null {
+): PhysicalRoute | null {
   const dist = new Map<string, number>();
-  const prev = new Map<string, string | null>();
+  const prev = new Map<string, { site: string; linkId: string }>();
   const unvisited = new Set<string>();
 
   for (const link of links) {
@@ -948,20 +953,26 @@ export function findLowestCostPath(
       const alt = best + weight;
       if (alt < (dist.get(neighbor) ?? Infinity)) {
         dist.set(neighbor, alt);
-        prev.set(neighbor, current);
+        prev.set(neighbor, { site: current, linkId: link.id });
       }
     }
   }
 
   if ((dist.get(targetId) ?? Infinity) === Infinity) return null;
 
-  const path: string[] = [];
-  let step: string | null = targetId;
-  while (step !== null) {
-    path.unshift(step);
-    step = prev.get(step) ?? null;
+  const path = [targetId];
+  const linkIds: string[] = [];
+  while (path[0] !== sourceId) {
+    const hop = prev.get(path[0]);
+    if (!hop) return null;
+    linkIds.unshift(hop.linkId);
+    path.unshift(hop.site);
   }
-  return path[0] === sourceId ? path : null;
+  return { path, linkIds };
+}
+
+export function findLowestCostPath(...args: Parameters<typeof findLowestCostRoute>) {
+  return findLowestCostRoute(...args)?.path ?? null;
 }
 
 export function adjustRouterOspfCost(
@@ -1006,23 +1017,23 @@ export function adjustRouterOspfCost(
     for (const link of state.links) {
       if (link.from === siteId || link.to === siteId) {
         // Apply higher penalty along the primary egress path when cost rises above 20
-        const onPrimary = routeUsesLink(circuit.workingPath, link.id, state.links);
+        const onPrimary = routeUsesLink(circuit.workingPath, link.id, state.links, circuit.workingLinkIds);
         if (onPrimary && nextCost > 20) {
           linkExtraCost.set(link.id, (nextCost - 20) * 15);
         }
       }
     }
 
-    const bestPath = findLowestCostPath(
+    const best = findLowestCostRoute(
       circuit.sourceSiteId,
       circuit.targetSiteId,
       state.links,
       { linkExtraCost }
     );
-    if (!bestPath) return circuit;
-
-    const changed = JSON.stringify(bestPath) !== JSON.stringify(circuit.currentRoute);
-    const matchesWorking = JSON.stringify(bestPath) === JSON.stringify(circuit.workingPath);
+    if (!best) return circuit;
+    const { path: bestPath, linkIds } = best;
+    const changed = !sameLinks(linkIds, routeIds(circuit.currentRoute, state.links, circuit.currentLinkIds));
+    const matchesWorking = sameLinks(linkIds, routeIds(circuit.workingPath, state.links, circuit.workingLinkIds));
 
     if (changed) {
       newLogs.unshift(
@@ -1034,6 +1045,7 @@ export function adjustRouterOspfCost(
       );
       return {
         ...circuit,
+        maneuveredLinkIds: matchesWorking ? undefined : linkIds,
         maneuveredPath: matchesWorking ? undefined : bestPath,
       };
     }
@@ -1049,7 +1061,11 @@ export function adjustRouterOspfCost(
   });
 }
 
+export const media = { opgw: 'OPGW', aerial: 'Terrestre aérea', underground: 'Terrestre subterrânea' };
+export const linkCode = (link: OpgwLink) => link.name.split(' · ')[0];
+
 export interface AddOpgwLinkInput {
+  medium?: OpgwLink['medium'];
   from: string;
   to: string;
   transmissionLine: string;
@@ -1061,13 +1077,17 @@ export function addOpgwLink(
   input: AddOpgwLinkInput
 ): { state: NetworkState; error?: string } {
   if (!input.from || !input.to || input.from === input.to) {
-    return { state, error: 'Selecione duas subestações diferentes.' };
+    return { state, error: 'Selecione dois POPs diferentes.' };
   }
-  if (findLinkBetween(state.links, input.from, input.to)) {
-    return { state, error: 'Já existe um enlace OPGW entre esses dois sites.' };
+  const medium = input.medium ?? 'opgw';
+  const line = input.transmissionLine.trim();
+  if (line && state.links.some(l => (l.medium ?? 'opgw') === medium &&
+    l.transmissionLine.toLowerCase() === line.toLowerCase() &&
+    findLinkBetween([l], input.from, input.to))) {
+    return { state, error: 'Nome de rota já utilizado neste trecho. Identifique o segundo caminho físico.' };
   }
-  if (!Number.isInteger(input.distanceKm) || input.distanceKm < 5 || input.distanceKm > 800) {
-    return { state, error: 'A distância deve ser um número inteiro de 5 a 800 km.' };
+  if (!Number.isFinite(input.distanceKm) || input.distanceKm < 0.1 || input.distanceKm > 800) {
+    return { state, error: 'Informe uma distância de 0,1 a 800 km.' };
   }
   const distanceKm = input.distanceKm;
   const siteA = state.sites.find((s) => s.id === input.from);
@@ -1078,9 +1098,11 @@ export function addOpgwLink(
 
   const nextIdx = String(state.links.length + 1).padStart(2, '0');
   const newLink: OpgwLink = {
-    id: `opgw-${input.from}-${input.to}-${Date.now().toString(36).slice(-3)}`,
-    name: `OPGW-${nextIdx} · ${siteA.shortCode} ↔ ${siteB.shortCode}`,
-    transmissionLine: input.transmissionLine.trim() || `LT 230kV ${siteA.shortCode}-${siteB.shortCode}`,
+    id: 'fiber-' + nextIdx,
+    medium,
+    name: ({ opgw: 'OPGW', aerial: 'AÉR', underground: 'SUB' })[medium] + '-' + nextIdx +
+      ' · ' + siteA.shortCode + ' ↔ ' + siteB.shortCode,
+    transmissionLine: line || media[medium] + ' · Rota ' + nextIdx,
     from: input.from,
     to: input.to,
     distanceKm,
@@ -1096,7 +1118,7 @@ export function addOpgwLink(
     logs: [
       createLogEntry(
         'success',
-        'OPGW',
+        medium === 'opgw' ? 'OPGW' : 'FIBRA',
         `Novo enlace criado: ${newLink.name} (${newLink.transmissionLine}, ${distanceKm} km).`
       ),
       ...state.logs,
@@ -1136,19 +1158,20 @@ export function addCircuit(
     site.id !== input.sourceSiteId && site.id !== input.targetSiteId &&
     rackIssue(site, undefined, vlan, 0, true)).map(site => site.id));
   const eligible = state.links.filter(l => !transitBlocked.has(l.from) && !transitBlocked.has(l.to));
-  const workingPath = findLowestCostPath(input.sourceSiteId, input.targetSiteId, eligible);
-  if (!workingPath) {
+  const working = findLowestCostRoute(input.sourceSiteId, input.targetSiteId, eligible);
+  if (!working) {
     return { state, error: 'Sem caminho disponível. Confira os enlaces e o MUX ou ROADM nos POPs de passagem.' };
   }
 
-  // A 1+1 path cannot share the same OPGW links as the working path.
-  const workingLinks = getRouteLinks(workingPath, state.links);
-  const protectionPath = input.protectionType === '1+1'
-    ? findLowestCostPath(input.sourceSiteId, input.targetSiteId, eligible, {
+  // Parallel paths may share POPs, but not physical link IDs.
+  const { path: workingPath, linkIds: workingLinkIds } = working;
+  const workingLinks = getRouteLinks(workingPath, state.links, workingLinkIds);
+  const protection = input.protectionType === '1+1'
+    ? findLowestCostRoute(input.sourceSiteId, input.targetSiteId, eligible, {
         excludedLinkIds: new Set(workingLinks.map(link => link.id)),
       })
-    : [];
-  if (!protectionPath) {
+    : { path: [], linkIds: [] };
+  if (!protection) {
     return { state, error: 'A proteção 1+1 exige outro caminho sem enlaces em comum. Adicione uma rota ou escolha Sem Proteção.' };
   }
 
@@ -1212,11 +1235,14 @@ export function addCircuit(
     sourceSiteId: input.sourceSiteId,
     targetSiteId: input.targetSiteId,
     workingPath,
-    protectionPath,
+    workingLinkIds,
+    protectionPath: protection.path,
+    protectionLinkIds: protection.linkIds,
     protectionType: input.protectionType,
     activePath: 'working',
     currentRoute: workingPath,
-    latencyMs: calculateRouteLatencyMs(workingPath, state.links),
+    currentLinkIds: workingLinkIds,
+    latencyMs: calculateRouteLatencyMs(workingPath, state.links, workingLinkIds),
   };
 
   const capacityNote = overloadedLink

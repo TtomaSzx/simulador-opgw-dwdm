@@ -1,3 +1,4 @@
+import { LinkMonitor } from './components/LinkMonitor';
 import { TopologyBar, TopologyDialog, type EditorMode, type EditorRequest } from './components/TopologyEditor';
 import { addEquipment, blankTopology, moveSite, updateRack, type RackAction } from './engine/topologyEditor';
 import { contentDelivery, initialPolicy, rate, type ContentPolicy } from './engine/contentDelivery';
@@ -16,7 +17,7 @@ import {
   advanceManeuverStep,
   cancelManeuver,
   cycleOltSplitter,
-  getAvailableRoutesForCircuit,
+  getAvailableRoutesForCircuit, routeIds, sameLinks,
   recalculateNetworkState,
   setLinkStatus,
   setAmplification,
@@ -79,6 +80,7 @@ export function App() {
 
   const north = activeScenarioId === 'north' || activeScenarioId === 'peering';
   const [policy, setPolicy] = useState(() => initialPolicy(false));
+  const [rackUnit, setRackUnit] = useState<number>();
   const [editor, setEditor] = useState<EditorMode | null>(null);
   const [mapName, setMapName] = useState(demoName);
   const custom = mapName !== demoName;
@@ -143,6 +145,7 @@ export function App() {
     return undefined;
   };
 
+  const monitored = network.links.find(l => l.id === selectedLinkId) ?? network.links[0];
   const flow = contentDelivery(network, policy);
   const handlePolicy = (patch: Partial<ContentPolicy>) => {
     const next = { ...policy, ...patch };
@@ -224,7 +227,7 @@ export function App() {
     if (!circuit) return;
     const routes = getAvailableRoutesForCircuit(network, circuitId);
     const alternate = routes.find(
-      (r) => JSON.stringify(r.path) !== JSON.stringify(circuit.currentRoute)
+      (r) => r.isHealthy && !sameLinks(r.linkIds, routeIds(circuit.currentRoute, network.links, circuit.currentLinkIds))
     );
     if (!alternate) {
       const entry = createLogEntry('warning', 'MANOBRA', 'Não há outra rota para ' + circuit.name +
@@ -232,7 +235,7 @@ export function App() {
       setNetwork(prev => ({ ...prev, logs: [entry, ...prev.logs].slice(0, 60) }));
       return;
     }
-    setNetwork((prev) => startManeuver(prev, circuitId, alternate.path, alternate.label));
+    setNetwork((prev) => startManeuver(prev, circuitId, alternate.path, alternate.label, alternate.linkIds));
   };
 
   const handleRunChapterDemo = (chapterId: number) => {
@@ -307,7 +310,7 @@ export function App() {
               healthyLinksCount === network.links.length ? 'ok' : 'warn'
             }`}
           >
-            OPGW: {healthyLinksCount}/{network.links.length}
+            Enlaces: {healthyLinksCount}/{network.links.length}
           </span>
           {switchedCount > 0 && (
             <span className="metric-pill warn">Proteção 1+1: {switchedCount}</span>
@@ -343,8 +346,8 @@ export function App() {
       </header>
 
       <TopologyBar current={mapName} names={names} onSwitch={switchMap} onOpen={setEditor} />
-      {editor && <TopologyDialog current={mapName} names={names} mode={editor} sites={network.sites} selected={selectedSiteId}
-        close={() => setEditor(null)} onCreate={createMapOrEquipment} />}
+      {editor && <TopologyDialog initialUnit={rackUnit} current={mapName} names={names} mode={editor} sites={network.sites} selected={selectedSiteId}
+        close={() => { setRackUnit(undefined); setEditor(null); }} onCreate={createMapOrEquipment} />}
 
       {tourOpen && (
         <GuidedTourBanner
@@ -387,13 +390,19 @@ export function App() {
             onSelectCircuit={setSelectedCircuitId}
           />
 
+          {monitored && <LinkMonitor state={network} link={monitored} delivery={north ? flow : undefined}
+            select={handleSelectLink}
+            change={monitor => setNetwork(prev => ({
+              ...prev, links: prev.links.map(l => l.id === monitored.id ? { ...l, monitor } : l),
+            }))} />}
+
           {network.circuits.length > 0 && <div className={north ? 'log-wrap' : 'bottom-grid'}>
             {!north && <ManeuverPanel
               state={network}
               selectedCircuitId={selectedCircuitId}
               onSelectCircuit={setSelectedCircuitId}
-              onStartManeuver={(cid, path, label) =>
-                setNetwork((prev) => startManeuver(prev, cid, path, label))
+              onStartManeuver={(cid, path, label, ids) =>
+                setNetwork((prev) => startManeuver(prev, cid, path, label, ids))
               }
               onAdvanceStep={() => setNetwork((prev) => advanceManeuverStep(prev))}
               onCancelManeuver={() => setNetwork((prev) => cancelManeuver(prev))}
@@ -407,7 +416,7 @@ export function App() {
           custom={custom}
           onAddPop={() => setEditor('pop')}
           onRack={changeRack}
-          onAddEquipment={() => setEditor('equipment')}
+          onAddEquipment={unit => { setRackUnit(unit); setEditor('equipment'); }}
           north={north}
           peeringPanel={north && <PeeringLab policy={policy} flow={flow} change={handlePolicy} />}
           onSwitchModel={(id, model) => setNetwork(prev => setSwitchModel(prev, id, model))}

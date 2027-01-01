@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MapPlus, Plus, Server, X } from 'lucide-react';
-import { catalog, deviceRate, kinds, type DeviceSpec, type Kind } from '../engine/rack';
+import { catalog, deviceRate, kinds, freeUnits, type DeviceSpec, type Kind } from '../engine/rack';
 import type { SiteNode } from '../engine/types';
 
 export type EditorMode = 'map' | 'pop' | 'equipment';
@@ -16,11 +16,12 @@ interface Props {
   mode: EditorMode;
   sites: SiteNode[];
   selected: string;
+  initialUnit?: number;
   onCreate: (request: EditorRequest) => string | undefined;
   close: () => void;
 }
 
-export function TopologyDialog({ current, names, mode, sites, selected, onCreate, close }: Props) {
+export function TopologyDialog({ current, names, mode, sites, selected, initialUnit, onCreate, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [fresh, setFresh] = useState(mode === 'map');
   const [title, setTitle] = useState('');
@@ -29,6 +30,7 @@ export function TopologyDialog({ current, names, mode, sites, selected, onCreate
   const [error, setError] = useState('');
   const editable = sites.filter(s => s.rack);
   const [siteId, setSiteId] = useState(editable.find(s => s.id === selected)?.id ?? editable[0]?.id ?? '');
+  const [unit, setUnit] = useState(initialUnit);
   const [kind, setKind] = useState<Kind>('switch');
   const [model, setModel] = useState(catalog.switch[0]);
   const [label, setLabel] = useState('');
@@ -38,9 +40,11 @@ export function TopologyDialog({ current, names, mode, sites, selected, onCreate
   const [uplink, setUplink] = useState('');
   const install = mode === 'equipment';
   const newPop = mode === 'pop' || (install && (fresh || !siteId));
-  const switches = newPop ? [] : editable.find(s => s.id === siteId)?.rack?.filter(d => d.kind === 'switch') ?? [];
+  const rack = newPop ? [] : editable.find(s => s.id === siteId)?.rack ?? [];
+  const switches = rack.filter(d => d.kind === 'switch');
+  const available = freeUnits(rack);
   const spec: DeviceSpec = {
-    kind, model, label,
+    kind, model, label, unit: unit && available.includes(unit) ? unit : available[0],
     vlan: kind === 'olt' ? Number(vlan) : undefined,
     technology: kind === 'olt' ? technology : undefined,
     asn: kind === 'router' ? Number(asn) : undefined,
@@ -81,7 +85,7 @@ export function TopologyDialog({ current, names, mode, sites, selected, onCreate
           placeholder="Ex. Anel do Acre" onChange={e => setTitle(e.target.value)} />
       </label>}
       {install && !fresh && <label>POP de instalação
-        <select className="text-input" value={siteId} onChange={e => { setSiteId(e.target.value); setUplink(''); }}>
+        <select className="text-input" value={siteId} onChange={e => { setSiteId(e.target.value); setUplink(''); setUnit(undefined); }}>
           {editable.map(s => <option key={s.id} value={s.id}>{s.shortCode} · {s.name}</option>)}
           <option value="">Criar novo POP</option>
         </select>
@@ -97,6 +101,11 @@ export function TopologyDialog({ current, names, mode, sites, selected, onCreate
         </label>
       </div>}
       {install ? <>
+        <label>Posição no rack
+          <select className="text-input" value={spec.unit} onChange={e => setUnit(Number(e.target.value))}>
+            {available.map(n => <option key={n} value={n}>U{n} · Livre</option>)}
+          </select>
+        </label>
         <label>Tipo de equipamento
           <select className="text-input" value={kind} onChange={e => {
             const next = e.target.value as Kind;
