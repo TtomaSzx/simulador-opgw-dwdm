@@ -1,3 +1,5 @@
+import type { PopStatus } from '../engine/connectivity';
+import { trafficBand, trafficBands, type LinkSample } from '../engine/linkMonitor';
 import { defaultView, dimensions, type MapView } from '../engine/mapView';
 import { MapViewport } from './MapViewport';
 import { rate, type Delivery } from '../engine/contentDelivery';
@@ -12,6 +14,10 @@ import type {
 import { routeUsesLink, getRouteLinks, linkCode } from '../engine/networkSimulation';
 
 interface TopologyMapProps {
+  samples: Map<string, LinkSample>;
+  pops: Map<string, PopStatus>;
+  reference?: string;
+  onReference: (id?: string) => void;
   view?: MapView;
   onView: (view: MapView) => void;
   onMove: (id: string, x: number, y: number) => void;
@@ -32,6 +38,7 @@ interface TopologyMapProps {
 }
 
 export const TopologyMap: React.FC<TopologyMapProps> = ({
+  samples, pops, reference, onReference,
   delivery, onMove, onAdd, view = defaultView, onView,
   sites,
   links,
@@ -55,7 +62,13 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
   const channelMap = new Map(channels.map((c) => [c.id, c]));
   const selectedCircuit = circuits.find((c) => c.id === selectedCircuitId) ?? null;
 
-  const north = circuits.some(c => c.switchedTransit);
+  const isolated = sites.filter(site => pops.get(site.id)?.status === 'isolated');
+  const usage = (sample: LinkSample) => sample.usage > 0 && sample.usage < 0.01
+    ? '<0,01%' : sample.usage.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
+  const describe = (link: OpgwLink, sample: LinkSample) => [
+    link.name, link.distanceKm + ' km', sample.cut ? 'Rompimento · LOS' : sample.down ? 'Falha óptica'
+      : usage(sample) + ' em uso · OSNR ' + link.estimatedOsnrDb + ' dB' + (sample.warning ? ' · Alerta óptico' : ''),
+  ].join(' · ');
   // Use a common orientation even when the return fiber was entered B → A.
   const pair = (link: OpgwLink) => [link.from, link.to].sort().join('/');
   const groups = new Map<string, OpgwLink[]>();
@@ -84,7 +97,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
     return [link.id, { d, midX, midY, parallel: group.length > 1 }];
   }));
   const routeShape = (path: string[], ids?: string[]) =>
-    getRouteLinks(path, links, ids).map(l => geometry.get(l.id)!.d()).join(' ');
+    getRouteLinks(path, links, ids).filter(l => !samples.get(l.id)?.down).map(l => geometry.get(l.id)!.d()).join(' ');
 
   return (
     <section className="card" aria-label="Topologia da Rede Óptica">
@@ -117,7 +130,35 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
         <strong>Seu mapa está vazio</strong>
         <span>Crie o primeiro POP e monte o rack equipamento por equipamento.</span>
         <button className="btn btn-primary" onClick={onAdd}>Adicionar primeiro POP</button>
-      </div> : <MapViewport sites={sites} view={view} change={onView} selectedSiteId={selectedSiteId}>
+      </div> : <MapViewport sites={sites} view={view} change={onView} selectedSiteId={selectedSiteId}
+        legend={<div className="topology-legend traffic-key">
+          <div className="traffic-scale">
+            <strong>Tráfego</strong>
+            {Object.values(trafficBands).map(band => <span className="legend-item" key={band.label}>
+              <span className="legend-dot" style={{ background: band.color }} />{band.label}
+            </span>)}
+          </div>
+          {links.length > 0 && <div className="pop-summary">
+            <label>Isolamento
+              <select aria-label="Isolamento" className="text-input" value={reference ?? ''} onChange={e => onReference(e.target.value || undefined)}>
+                <option value="">Enlaces locais</option>
+                {sites.filter(site => pops.get(site.id)?.total).map(site =>
+                  <option key={site.id} value={site.id}>Até {site.shortCode}</option>)}
+              </select>
+            </label>
+            <strong role="status" className={isolated.length ? 'pop-alarm' : ''}>
+              {isolated.length ? 'POPs isolados · ' + isolated.map(s => s.shortCode).join(', ') : 'Nenhum POP isolado'}
+            </strong>
+            <span>Borda âmbar · falha parcial ou porta desligada. <b>!</b> · alerta óptico.</span>
+          </div>}
+          <details>
+            <summary>Como ler o mapa</summary>
+            Arraste os POPs ou use as setas. Selecione uma fibra para ver o sinal e o maior uso entre RX e TX.
+            O contorno azul destaca a rota selecionada. Em Enlaces locais, o POP fica isolado ao perder a última fibra ativa.
+            Escolha um POP de referência para detectar também grupos sem caminho até ele.
+            ADSS · autossustentado, ESP · espinado, SUB · dutos, AÉR · aéreo genérico.
+          </details>
+        </div>}>
         <svg
           viewBox={`0 0 ${size.width} ${size.height}`}
           className="topology-svg"
@@ -144,7 +185,18 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             </g>)}
           </g>}
 
-          {/* 1. Camada Física: Enlaces OPGW */}
+          {/* A seleção contorna a rota sem esconder a utilização de cada fibra. */}
+          {selectedCircuit && (layerMode === 'circuits' || layerMode === 'all') && (
+            <g pointerEvents="none" fill="none" strokeLinecap="round">
+              {selectedCircuit.protectionType === '1+1' && selectedCircuit.activePath !== 'protection' &&
+                <path d={routeShape(selectedCircuit.protectionPath, selectedCircuit.protectionLinkIds)}
+                  stroke="var(--text-muted)" strokeWidth="10" strokeDasharray="4 8" opacity="0.24" />}
+              {selectedCircuit.activePath !== 'down' &&
+                <path d={routeShape(selectedCircuit.currentRoute, selectedCircuit.currentLinkIds)}
+                  stroke="var(--accent-primary)" strokeWidth="13" opacity="0.26" />}
+            </g>
+          )}
+
           {links.map((link) => {
             const from = siteMap.get(link.from);
             const to = siteMap.get(link.to);
@@ -153,32 +205,24 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             const isSelected = link.id === selectedLinkId;
             const { midX, midY, d } = geometry.get(link.id)!;
 
-            // Active channels on this link
-            const activeChannelsOnLink = circuits
-              .filter((c) => c.activePath !== 'down' && routeUsesLink(c.currentRoute, link.id, links, c.currentLinkIds))
-              .map((c) => channelMap.get(c.dwdmChannelId))
-              .filter((ch): ch is DwdmChannel => Boolean(ch));
-
-            // Deduplicate channels
-            const uniqueChannels = Array.from(
-              new Map(activeChannelsOnLink.map((ch) => [ch.id, ch])).values()
-            );
-
-            const strokeColor =
-              link.status === 'cut' || link.opticalFailure
-                ? '#dc2626'
-                : link.status === 'degraded'
-                  ? '#d97706'
-                  : layerMode === 'opgw' || isSelected
-                    ? '#059669'
-                    : '#94a3b8';
+            const sample = samples.get(link.id)!;
+            const band = trafficBand(sample);
+            const carrying = !sample.down && sample.usage > 0;
+            const channelsOnLink = new Set<string>();
+            if (layerMode === 'dwdm' && carrying) {
+              for (const c of circuits) {
+                if (c.activePath !== 'down' && routeUsesLink(c.currentRoute, link.id, links, c.currentLinkIds)) {
+                  channelsOnLink.add(c.dwdmChannelId);
+                }
+              }
+            }
 
             return (
               <g
-                key={link.id}
+                key={link.id} data-link-id={link.id} data-band={band}
                 role="button"
                 tabIndex={0}
-                aria-label={`Enlace ${link.name}, ${link.distanceKm} km, status ${link.status}`}
+                aria-label={describe(link, sample)}
                 onClick={() => onSelectLink(link.id)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -188,38 +232,26 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 }}
                 style={{ cursor: 'pointer' }}
               >
+                <title>{describe(link, sample)}</title>
                 {/* Hit area */}
                 <path d={d()} fill="none"
                   stroke="transparent"
                   strokeWidth={24}
                 />
 
-                {/* Outer OPGW cable */}
-                <path d={d()} fill="none"
-                  stroke={strokeColor}
-                  strokeWidth={isSelected ? 7 : 5}
-                  strokeDasharray={link.status === 'cut' ? '7 6' : undefined}
+                <path d={d()} fill="none" stroke={trafficBands[band].color}
+                  strokeWidth={Math.max(isSelected ? 7 : 5, channelsOnLink.size * 3 + 3)}
+                  strokeDasharray={sample.down ? '7 6' : undefined}
                   strokeLinecap="round"
-                  opacity={layerMode === 'circuits' && !isSelected ? 0.35 : 0.9}
                 />
+                {carrying && !channelsOnLink.size && <path d={d()} fill="none" stroke="white"
+                  strokeWidth="1.4" opacity="0.65" className="animated-traffic" />}
+                {[...channelsOnLink].map((id, idx) =>
+                  <path key={id} d={d((idx - (channelsOnLink.size - 1) / 2) * 3)} fill="none"
+                    stroke={channelMap.get(id)?.color} strokeWidth="2" className="animated-traffic" />
+                )}
 
-                {/* DWDM Multiplexed Lambdas inside the OPGW */}
-                {(layerMode === 'dwdm' || layerMode === 'all') &&
-                  link.status !== 'cut' &&
-                  uniqueChannels.map((ch, idx) => {
-                    const offset = (idx - (uniqueChannels.length - 1) / 2) * 4.2;
-                    return (
-                      <path key={ch.id} d={d(offset)} fill="none"
-                        stroke={ch.color}
-                        strokeWidth={layerMode === 'dwdm' ? 3 : 2}
-                        className={north ? undefined : 'animated-traffic'}
-                        opacity={north ? 0.3 : 0.95}
-                      />
-                    );
-                  })}
-
-                {/* Cut Indicator */}
-                {link.status === 'cut' && (
+                {sample.down && (
                   <g transform={`translate(${midX}, ${midY})`}>
                     <circle r="13" fill="#fef2f2" stroke="#dc2626" strokeWidth="2" />
                     <path d="M-5,-5 L5,5 M5,-5 L-5,5" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round" />
@@ -229,63 +261,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             );
           })}
 
-          {/* 2. Camada Lógica: Circuito Selecionado (Rota Ativa + Proteção) */}
-          {selectedCircuit && (layerMode === 'circuits' || layerMode === 'all') && (
-            <g pointerEvents="none">
-              {/* Standby / Protection route */}
-              {selectedCircuit.protectionType === '1+1' &&
-                selectedCircuit.activePath !== 'protection' && (
-                  <path
-                    d={routeShape(selectedCircuit.protectionPath, selectedCircuit.protectionLinkIds)}
-                    fill="none"
-                    stroke="#64748b"
-                    strokeWidth="3"
-                    className="animated-protection"
-                    opacity="0.55"
-                  />
-                )}
-
-              {/* Active traffic route */}
-              {selectedCircuit.activePath !== 'down' &&
-                selectedCircuit.currentRoute.length >= 2 && (
-                  <>
-                    <path
-                      d={routeShape(selectedCircuit.currentRoute, selectedCircuit.currentLinkIds)}
-                      fill="none"
-                      stroke={
-                        selectedCircuit.activePath === 'protection'
-                          ? '#d97706'
-                          : selectedCircuit.activePath === 'maneuver'
-                            ? '#4f46e5'
-                            : '#0284c7'
-                      }
-                      strokeWidth="6"
-                      opacity="0.22"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d={routeShape(selectedCircuit.currentRoute, selectedCircuit.currentLinkIds)}
-                      fill="none"
-                      stroke={
-                        selectedCircuit.activePath === 'protection'
-                          ? '#d97706'
-                          : selectedCircuit.activePath === 'maneuver'
-                            ? '#4f46e5'
-                            : '#0284c7'
-                      }
-                      strokeWidth="3.5"
-                      strokeDasharray={delivery?.remote === 0 ? '5 6' : undefined}
-                      className={delivery?.remote === 0 ? undefined : 'animated-traffic'}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </>
-                )}
-            </g>
-          )}
-
-          {/* 2.5. Rótulos dos Enlaces OPGW (acima das linhas de tráfego) */}
+          {/* Rótulos acima das linhas de tráfego */}
           {links.map((link) => {
             const from = siteMap.get(link.from);
             const to = siteMap.get(link.to);
@@ -294,18 +270,22 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             const { midX, midY, parallel } = geometry.get(link.id)!;
             const showCode = parallel || (link.medium && link.medium !== 'opgw');
             const compact = Math.abs(from.x - to.x) < (showCode ? 250 : 190) && Math.abs(from.y - to.y) < 170;
-            const width = compact ? 58 : showCode ? 162 : 102;
-            const reading = link.status === 'cut' ? 'LOS' : link.opticalFailure ? 'FALHA' : link.estimatedOsnrDb + 'dB';
-            const label = (showCode ? linkCode(link) + ' · ' : '') + link.distanceKm + 'km · ' + reading;
+            const sample = samples.get(link.id)!;
+            const traffic = layerMode === 'all' || layerMode === 'circuits';
+            const reading = sample.cut ? 'LOS' : sample.down ? 'FALHA'
+              : (sample.warning ? '! ' : '') + (traffic ? usage(sample) : link.estimatedOsnrDb + ' dB');
+            const label = compact ? (traffic || sample.down || sample.warning ? reading : linkCode(link))
+              : [showCode && linkCode(link), link.distanceKm + ' km', reading].filter(Boolean).join(' · ');
+            const width = Math.max(56, label.length * 6.2 + 14);
             const offsetY = compact && !parallel && Math.abs(from.y - to.y) > 100 ? 21 : 0;
             return (
               <g
                 key={`label-${link.id}`} data-link-label={link.id}
-                transform={`translate(${midX}, ${midY + (link.status === 'cut' ? 22 : offsetY)})`}
+                transform={`translate(${midX}, ${midY + (sample.down ? 24 : offsetY)})`}
                 onClick={() => onSelectLink(link.id)}
                 style={{ cursor: 'pointer' }}
               >
-                <title>{link.name} · {link.distanceKm} km · {reading}</title>
+                <title>{describe(link, sample)}</title>
                 <rect
                   x={-width / 2}
                   y="-11"
@@ -313,7 +293,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   height="22"
                   rx="6"
                   fill={isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
-                  stroke={isSelected ? 'var(--node-selected-stroke)' : 'var(--border-strong)'}
+                  stroke={sample.down ? trafficBands.down.color : sample.warning ? 'var(--status-warn)'
+                    : isSelected ? 'var(--node-selected-stroke)' : 'var(--border-strong)'}
                   strokeWidth={isSelected ? 1.5 : 1}
                 />
                 <text
@@ -325,7 +306,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontWeight="600"
                   fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-secondary)'}
                 >
-                  {compact ? linkCode(link) : label}
+                  {label}
                 </text>
               </g>
             );
@@ -334,6 +315,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
           {/* 3. Nós (Subestações / POPs com Switches, OLT, Roteador e ROADM) */}
           {sites.map((site) => {
             const isSelected = site.id === selectedSiteId;
+            const pop = pops.get(site.id)!;
+            const isolated = pop.status === 'isolated';
             const hasDownPort =
               site.rack?.some(d => !d.online || d.ports.some(p => !p.up)) ||
               site.ports.some((p) => p.status === 'down') ||
@@ -345,10 +328,10 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
 
             return (
               <g
-                key={site.id}
+                key={site.id} data-pop-id={site.id} data-status={pop.status}
                 role="button"
                 tabIndex={0}
-                aria-label={`Subestação ${site.name} (${site.shortCode})`}
+                aria-label={`Subestação ${site.name} (${site.shortCode}) · ${pop.detail}`}
                 transform={`translate(${site.x}, ${site.y})`}
                 onPointerDown={event => {
                   if (!event.isPrimary || event.button !== 0) return;
@@ -380,8 +363,8 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 }}
                 style={{ cursor: 'grab', touchAction: 'none', userSelect: 'none' }}
               >
-                <title>{site.name} · {site.rack ? site.rack.map(d => d.model).join(', ') || 'POP vazio' : site.switchModel}</title>
-                {isEndpointOfSelected && (
+                <title>{site.name} · {pop.detail} · {site.rack ? site.rack.map(d => d.model).join(', ') || 'POP vazio' : site.switchModel}</title>
+                {(isEndpointOfSelected || (isolated && isSelected)) && (
                   <circle
                     r="38"
                     fill="none"
@@ -397,9 +380,9 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   width="68"
                   height="54"
                   rx="12"
-                  fill={isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
-                  stroke={
-                    hasDownPort
+                  fill={isolated ? '#b91c1c' : isSelected ? 'var(--node-selected-bg)' : 'var(--bg-surface)'}
+                  stroke={isolated ? '#ff7373' :
+                    hasDownPort || pop.status === 'partial'
                       ? 'var(--status-warn)'
                       : isSelected
                         ? 'var(--node-selected-stroke)'
@@ -416,7 +399,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   fontSize={site.shortCode.length > 5 ? 11 : 13}
                   fontWeight="700"
                   fontFamily="var(--font-mono)"
-                  fill={isSelected ? 'var(--node-selected-text)' : 'var(--text-primary)'}
+                  fill={isolated ? 'white' : isSelected ? 'var(--node-selected-text)' : 'var(--text-primary)'}
                 >
                   {site.shortCode}
                 </text>
@@ -425,11 +408,11 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                   x="0"
                   y="10"
                   textAnchor="middle"
-                  fontSize="8.5"
-                  fontWeight="600"
-                  fill={isSelected ? 'var(--node-selected-sub)' : 'var(--text-muted)'}
+                  fontSize={isolated ? 10 : 8.5}
+                  fontWeight={isolated ? 800 : 600}
+                  fill={isolated ? 'white' : isSelected ? 'var(--node-selected-sub)' : 'var(--text-muted)'}
                 >
-                  {site.rack ? site.rack.length ? site.rack.length + ' equip.' : 'POP vazio' : site.switchModel}
+                  {isolated ? 'ISOLADO' : site.rack ? site.rack.length ? site.rack.length + ' equip.' : 'POP vazio' : site.switchModel}
                 </text>
 
                 {/* Site Name below */}
@@ -455,31 +438,6 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
         </svg>
       </MapViewport>}
 
-      {sites.length > 0 && <div className="topology-legend">
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: '#059669' }} />
-          Fibra íntegra
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: '#d97706' }} />
-          Atenuação / Proteção 1+1
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: '#dc2626' }} />
-          Corte (×) ou falha óptica
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: '#0284c7' }} />
-          {north ? 'Rota IP preferida' : 'Tráfego Ativo / λ DWDM'}
-        </span>
-        <span className="legend-item">
-          <span className="legend-dot" style={{ background: '#4f46e5' }} />
-          Manobra Ativa
-        </span>
-        <span style={{ marginLeft: 'auto', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-          Arraste um POP ou use as setas para movê-lo. Selecione uma fibra para inspecionar tráfego e sinal. ADSS · Autossustentado / ESP · Espinado / SUB · Dutos / AÉR · Aéreo genérico.
-        </span>
-      </div>}
     </section>
   );
 };

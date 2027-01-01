@@ -30,6 +30,14 @@ Em **Enlaces → Novo Enlace**, escolha **OPGW**, **ADSS**, **Aéreo espinado**,
 - Use **+** e **−** para mudar o zoom, clique no percentual para voltar a 100% ou selecione **Ajustar tudo** para enquadrar a rede. Arraste o fundo para navegar e os POPs para reposicioná-los. A distância cadastrada e o sinal permanecem iguais.
 - Cada mapa mantém suas escolhas de área, altura e zoom durante a sessão.
 
+## Isolamento e cores no mapa
+
+Um POP com enlaces cadastrados fica vermelho e recebe o aviso **ISOLADO** ao perder a última fibra operacional. O NOC registra a perda e a recuperação. O contorno âmbar sinaliza falha parcial ou porta desligada. Um POP novo sem fibras permanece neutro.
+
+Em **Isolamento**, use **Enlaces locais** para verificar as fibras de cada POP. Selecione **Até** e a sigla de um POP central para localizar também grupos sem caminho óptico até ele. O critério vale para o mapa atual. O isolamento é físico e independe de circuitos, sessões BGP e respostas SNMP.
+
+A cor compara o maior entre RX e TX com a capacidade por sentido. Cinza indica zero, verde indica uso positivo abaixo de 30%, amarelo vai de 30% a menos de 80% e laranja começa em 80%. Vermelho tracejado com × tem prioridade em cortes e falhas ópticas. Um alerta com sinal utilizável aparece com **!**. O mapa e o monitor compartilham as amostras simuladas e a pausa da variação automática.
+
 ## Monitor do enlace
 
 Selecione um trecho no mapa ou no seletor do **Monitor do enlace**, logo abaixo do mapa. Também é possível abrir o monitor em **Enlaces → Ver tráfego, conectividade e sinal**.

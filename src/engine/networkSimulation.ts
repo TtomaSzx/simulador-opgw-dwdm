@@ -1,3 +1,4 @@
+import { popConnectivity } from './connectivity';
 import { media } from './fiberMedia';
 import { rackIssue } from './rack';
 import { equipSite, type SwitchModel } from './equipment';
@@ -56,14 +57,28 @@ export function routeUsesLink(route: string[], linkId: string, links: OpgwLink[]
   return getRouteLinks(route, links, ids).some((l) => l.id === linkId);
 }
 
+function recordIsolation(before: NetworkState, after: NetworkState): NetworkState {
+  const previous = popConnectivity(before);
+  const current = popConnectivity(after);
+  const entries: NetworkLogEntry[] = [];
+  for (const site of after.sites) {
+    const pop = current.get(site.id)!;
+    const isolated = pop.status === 'isolated';
+    if (isolated === (previous.get(site.id)?.status === 'isolated')) continue;
+    entries.push(createLogEntry(isolated ? 'critical' : 'success', 'POP',
+      'POP ' + site.shortCode + (isolated ? ' · ' : ' · Conectividade restabelecida · ') + pop.detail));
+  }
+  return entries.length ? { ...after, logs: [...entries, ...after.logs].slice(0, 60) } : after;
+}
+
 export function setAmplification(state: NetworkState, linkId: string, mode: Amplification) {
   const link = state.links.find(l => l.id === linkId);
   if (!link || link.status === 'cut' || mode === link.amplification) return state;
-  return recalculateNetworkState({
+  return recordIsolation(state, recalculateNetworkState({
     ...state,
     links: state.links.map(l => l.id === linkId ? { ...l, amplification: mode } : l),
     logs: [createLogEntry('info', 'DWDM', link.name + ' · ' + ampNames[mode]), ...state.logs],
-  });
+  }));
 }
 
 export function setSwitchModel(state: NetworkState, siteId: string, model: SwitchModel) {
@@ -410,7 +425,7 @@ export function setLinkStatus(
     logs: [createLogEntry(severity, target.medium && target.medium !== 'opgw' ? 'FIBRA' : 'OPGW', logMsg), ...state.logs],
   };
 
-  return recalculateNetworkState(nextState);
+  return recordIsolation(state, recalculateNetworkState(nextState));
 }
 
 export function toggleSwitchPortStatus(
@@ -1130,7 +1145,7 @@ export function addOpgwLink(
     ],
   });
 
-  return { state: nextState };
+  return { state: recordIsolation(state, nextState) };
 }
 
 export interface AddCircuitInput {

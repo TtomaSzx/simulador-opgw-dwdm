@@ -1,16 +1,17 @@
 import { linkCode } from '../engine/networkSimulation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Activity, ArrowDownToLine, ArrowUpFromLine, CircleCheck, CircleX, Signal, RadioTower, SlidersHorizontal } from 'lucide-react';
-import { exampleLoad, measureLink, type MonitorSettings } from '../engine/linkMonitor';
+import { exampleLoad, type LinkSample, type MonitorSettings } from '../engine/linkMonitor';
 import { ampNames, sensitivity } from '../engine/optics';
 import type { NetworkState, OpgwLink } from '../engine/types';
-import type { Delivery } from '../engine/contentDelivery';
 import '../styles/monitor.css';
 
 interface Props {
   state: NetworkState;
   link: OpgwLink;
-  delivery?: Delivery;
+  sample: LinkSample;
+  paused: boolean;
+  setPaused: (value: boolean) => void;
   select: (id: string) => void;
   change: (settings: MonitorSettings) => void;
 }
@@ -44,20 +45,10 @@ function Probe({ name, ok, note }: { name: string; ok: boolean; note: string }) 
   </div>;
 }
 
-export function LinkMonitor({ state, link, delivery, select, change }: Props) {
-  const [tick, setTick] = useState(0);
-  const [paused, setPaused] = useState(false);
+export function LinkMonitor({ state, link, sample: m, paused, setPaused, select, change }: Props) {
   const [editing, setEditing] = useState(false);
   const settings = link.monitor ?? {};
   const { test, snmpOff } = settings;
-  const automatic = !test && !paused;
-  useEffect(() => {
-    if (!automatic) return;
-    const timer = window.setInterval(() => setTick(t => t + 1), 2000);
-    return () => window.clearInterval(timer);
-  }, [automatic]);
-
-  const m = measureLink(state, link, delivery, tick);
   const b = m.budget;
   const code = (id: string) => state.sites.find(site => site.id === id)?.shortCode ?? id;
   const status = m.down ? 'Indisponível' : m.loss ? 'Congestionado' : m.crowded ? 'Carga alta' : 'Estável';
@@ -81,7 +72,7 @@ export function LinkMonitor({ state, link, delivery, select, change }: Props) {
         </button>
         <label><input type="checkbox" checked={!!snmpOff}
           onChange={e => change({ ...settings, snmpOff: e.target.checked })} /> Simular falha SNMP</label>
-        {!test && <button className="btn btn-sm" onClick={() => setPaused(!paused)}>
+        {!test && <button className="btn btn-sm" title="Controla a variação automática em todos os enlaces do mapa" onClick={() => setPaused(!paused)}>
           {paused ? 'Retomar variação' : 'Pausar variação'}
         </button>}
       </div>

@@ -182,6 +182,7 @@ export interface NetworkLogEntry {
 }
 
 export interface NetworkState {
+  referenceSiteId?: string;
   mapView?: import('./mapView').MapView;
   sites: SiteNode[];
   links: OpgwLink[];
