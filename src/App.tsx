@@ -1,3 +1,5 @@
+import { ProtocolLab } from './components/ProtocolLab';
+import { protocolFlow } from './engine/protocols';
 import { NetworkTelemetry } from './components/NetworkTelemetry';
 import { popConnectivity } from './engine/connectivity';
 import { LinkMonitor } from './components/LinkMonitor';
@@ -13,6 +15,7 @@ import { BookOpen, Moon, Network, RotateCcw, Sun } from 'lucide-react';
 import { createInitialNetworkState } from './engine/initialTopology';
 import {
   createLogEntry,
+  configureProtocols,
   addCircuit,
   addOpgwLink,
   adjustRouterOspfCost,
@@ -150,6 +153,7 @@ export function App() {
   const monitored = network.links.find(l => l.id === selectedLinkId) ?? network.links[0];
   const adssCircuit = activeScenarioId === 'adss' ? network.circuits[0] : undefined;
   const flow = contentDelivery(network, policy);
+  const protocols = protocolFlow(network);
   const handlePolicy = (patch: Partial<ContentPolicy>) => {
     const next = { ...policy, ...patch };
     setPolicy(next);
@@ -185,6 +189,7 @@ export function App() {
   };
 
   const handleRunScenario = (scenario: PresetScenario) => {
+    if (scenario.id === 'protocols') setTourOpen(false);
     setPolicy(initialPolicy(scenario.id === 'peering'));
     setNetwork(applyPresetScenario(scenario.id));
     setActiveScenarioId(scenario.id);
@@ -245,7 +250,7 @@ export function App() {
 
   const handleRunChapterDemo = (chapterId: number) => {
     const chapterScenarios: Partial<Record<number, ScenarioId>> = {
-      4: 'single_cut', 7: 'hybrid', 8: 'north', 9: 'fiber_attenuation', 10: 'peering',
+      4: 'single_cut', 7: 'hybrid', 8: 'north', 9: 'fiber_attenuation', 10: 'peering', 11: 'protocols',
     };
     const demo = PRESET_SCENARIOS.find(s => s.id === chapterScenarios[chapterId]);
     if (demo) {
@@ -384,9 +389,14 @@ export function App() {
             <b>Rota ativa · {getRouteLinks(adssCircuit.currentRoute, network.links, adssCircuit.currentLinkIds)
               .map(linkCode).join(' → ') || 'Serviço interrompido'}</b>
           </section>}
-          <NetworkTelemetry key={JSON.stringify([mapName, activeScenarioId])} state={network} delivery={north ? flow : undefined}>
+          {(custom || network.sites.some(s => s.rack)) && !north &&
+            <ProtocolLab state={network} flow={protocols}
+              change={(config, message) => setNetwork(prev => configureProtocols(prev, config, message))}
+              inspect={handleSelectLink} />}
+          <NetworkTelemetry protocols={protocols} key={JSON.stringify([mapName, activeScenarioId])} state={network} delivery={north ? flow : undefined}>
             {(samples, paused, setPaused) => <>
               <TopologyMap
+                protocols={protocols}
                 samples={samples}
                 pops={pops}
                 reference={network.referenceSiteId}
@@ -411,6 +421,7 @@ export function App() {
               />
 
               {monitored && <LinkMonitor state={network} link={monitored} sample={samples.get(monitored.id)!}
+                fixed={protocols?.edges.length === network.circuits.length}
                 paused={paused} setPaused={setPaused}
                 select={handleSelectLink}
                 change={monitor => setNetwork(prev => ({

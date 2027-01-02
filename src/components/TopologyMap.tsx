@@ -1,3 +1,4 @@
+import type { ProtocolFlow } from '../engine/protocols';
 import type { PopStatus } from '../engine/connectivity';
 import { trafficBand, trafficBands, type LinkSample } from '../engine/linkMonitor';
 import { defaultView, dimensions, type MapView } from '../engine/mapView';
@@ -14,6 +15,7 @@ import type {
 import { routeUsesLink, getRouteLinks, linkCode } from '../engine/networkSimulation';
 
 interface TopologyMapProps {
+  protocols?: ProtocolFlow;
   samples: Map<string, LinkSample>;
   pops: Map<string, PopStatus>;
   reference?: string;
@@ -38,7 +40,7 @@ interface TopologyMapProps {
 }
 
 export const TopologyMap: React.FC<TopologyMapProps> = ({
-  samples, pops, reference, onReference,
+  protocols, samples, pops, reference, onReference,
   delivery, onMove, onAdd, view = defaultView, onView,
   sites,
   links,
@@ -133,6 +135,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
       </div> : <MapViewport sites={sites} view={view} change={onView} selectedSiteId={selectedSiteId}
         legend={<div className="topology-legend traffic-key">
           <div className="traffic-scale">
+            {protocols && <strong>OSPF · {protocols.route || 'Sem rota'} · {protocols.problem || (protocols.delivered.toLocaleString('pt-BR') + ' Gb/s')}</strong>}
             <strong>Tráfego</strong>
             {Object.values(trafficBands).map(band => <span className="legend-item" key={band.label}>
               <span className="legend-dot" style={{ background: band.color }} />{band.label}
@@ -186,7 +189,12 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
           </g>}
 
           {/* A seleção contorna a rota sem esconder a utilização de cada fibra. */}
-          {selectedCircuit && (layerMode === 'circuits' || layerMode === 'all') && (
+          {protocols && (layerMode === 'circuits' || layerMode === 'all') &&
+            <g pointerEvents="none" fill="none" stroke="var(--accent-primary)" strokeWidth="13" opacity="0.28">
+              {protocols.hops.map(({ edge: { circuit } }) => <path key={circuit.id}
+                d={routeShape(circuit.currentRoute, circuit.currentLinkIds)} />)}
+            </g>}
+          {!protocols && selectedCircuit && (layerMode === 'circuits' || layerMode === 'all') && (
             <g pointerEvents="none" fill="none" strokeLinecap="round">
               {selectedCircuit.protectionType === '1+1' && selectedCircuit.activePath !== 'protection' &&
                 <path d={routeShape(selectedCircuit.protectionPath, selectedCircuit.protectionLinkIds)}
@@ -322,8 +330,9 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
               site.ports.some((p) => p.status === 'down') ||
               Boolean(site.olt?.ports.some((p) => p.status === 'down')) ||
               Boolean(site.router?.interfaces.some((i) => i.status === 'down'));
-            const isEndpointOfSelected =
-              selectedCircuit &&
+            const isEndpointOfSelected = protocols
+              ? [protocols.config.source, protocols.config.target].some(id => protocols.byId.get(id)?.site === site.id)
+              : selectedCircuit &&
               (selectedCircuit.sourceSiteId === site.id || selectedCircuit.targetSiteId === site.id);
 
             return (

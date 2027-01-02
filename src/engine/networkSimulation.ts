@@ -1,3 +1,4 @@
+import { protocolFlow, type ProtocolConfig } from './protocols';
 import { popConnectivity } from './connectivity';
 import { media } from './fiberMedia';
 import { rackIssue } from './rack';
@@ -249,6 +250,28 @@ export function checkRouteHealth(
   };
 }
 
+function protocolEvents(before: NetworkState, after: NetworkState, action?: string) {
+  const flow = protocolFlow(after);
+  if (!flow) return after;
+  const prior = protocolFlow(before);
+  const changed = !prior || prior.cost !== flow.cost || prior.problem !== flow.problem ||
+    prior.hops.map(h => h.edge.circuit.id).join('/') !== flow.hops.map(h => h.edge.circuit.id).join('/');
+  if (!action && !changed) return after;
+  const summary = flow.route ? flow.route + ' · custo ' + flow.cost : '';
+  const detail = flow.problem || (flow.config.mpls ? 'MPLS' : 'IP') + ' · ' + flow.delivered + ' Gb/s';
+  const entry = createLogEntry(flow.problem ? 'critical' : prior?.problem ? 'success' : 'info',
+    flow.config.mpls ? 'MPLS' : 'OSPF', [action, summary, detail].filter(Boolean).join(' · '));
+  return { ...after, logs: [entry, ...after.logs].slice(0, 60) };
+}
+
+export function configureProtocols(state: NetworkState, protocols: ProtocolConfig | undefined, action: string): NetworkState {
+  if (!protocols) return {
+    ...state, protocols, savedProtocols: state.protocols,
+    logs: [createLogEntry('info', 'OSPF', action), ...state.logs].slice(0, 60),
+  };
+  return protocolEvents(state, { ...state, protocols, savedProtocols: undefined }, action);
+}
+
 export function recalculateNetworkState(state: NetworkState): NetworkState {
   const updatedLinks = state.links.map(calculateLinkMetrics);
   const newLogs = [...state.logs];
@@ -373,13 +396,13 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
       'BGP · 203.0.113.0/24 · ' + (before?.id ?? 'sem rota') + ' → ' +
       (after ? after.circuit.name + ' (custo ' + after.cost + ')' : 'sem rota disponível')));
   }
-  return {
+  return protocolEvents(state, {
     ...state,
     sites: updatedSites,
     links: updatedLinks,
     circuits: updatedCircuits,
     logs: newLogs.slice(0, 60),
-  };
+  });
 }
 
 export function toggleTransportSession(state: NetworkState, transportId: string) {

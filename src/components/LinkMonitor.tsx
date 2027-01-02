@@ -10,6 +10,7 @@ interface Props {
   state: NetworkState;
   link: OpgwLink;
   sample: LinkSample;
+  fixed: boolean;
   paused: boolean;
   setPaused: (value: boolean) => void;
   select: (id: string) => void;
@@ -45,7 +46,7 @@ function Probe({ name, ok, note }: { name: string; ok: boolean; note: string }) 
   </div>;
 }
 
-export function LinkMonitor({ state, link, sample: m, paused, setPaused, select, change }: Props) {
+export function LinkMonitor({ state, link, sample: m, fixed, paused, setPaused, select, change }: Props) {
   const [editing, setEditing] = useState(false);
   const settings = link.monitor ?? {};
   const { test, snmpOff } = settings;
@@ -72,7 +73,7 @@ export function LinkMonitor({ state, link, sample: m, paused, setPaused, select,
         </button>
         <label><input type="checkbox" checked={!!snmpOff}
           onChange={e => change({ ...settings, snmpOff: e.target.checked })} /> Simular falha SNMP</label>
-        {!test && <button className="btn btn-sm" title="Controla a variação automática em todos os enlaces do mapa" onClick={() => setPaused(!paused)}>
+        {!fixed && !test && <button className="btn btn-sm" title="Controla a variação automática em todos os enlaces do mapa" onClick={() => setPaused(!paused)}>
           {paused ? 'Retomar variação' : 'Pausar variação'}
         </button>}
       </div>
@@ -123,7 +124,7 @@ export function LinkMonitor({ state, link, sample: m, paused, setPaused, select,
       </article>
     </div>
     <details>
-      <summary>Dados simulados · vista de {code(link.from)} · {test ? 'teste local' : paused ? 'carga fixa' : 'amostras a cada 2 s'}</summary>
+      <summary>Dados simulados · vista de {code(link.from)} · {test ? 'teste local' : fixed ? 'demanda do laboratório de protocolos' : paused ? 'carga fixa' : 'amostras a cada 2 s'}</summary>
       <p>TX sai de {code(link.from)} para {code(link.to)}. RX faz o sentido inverso. O uso considera o sentido mais ocupado. No modo automático, a capacidade soma os canais DWDM do catálogo. Cada fluxo segue a rota ativa e respeita o limite da sua frequência. No Norte, o cache local fica fora do backbone.</p>
       <p>O ping direto inclui ida, volta e fila no canal mais ocupado. A gerência SNMP usa o próprio enlace. Uma falha apenas de coleta mantém o tráfego simulado. A potência é calculada por seção, com sensibilidade de {sensitivity} dBm. Após um corte, o TX de referência permanece configurado e o RX fica sem leitura.</p>
     </details>

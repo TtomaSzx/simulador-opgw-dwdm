@@ -2,6 +2,30 @@
 
 As rotas, políticas, taxas de cache, IPs e distâncias são exemplos. Não representam medições de uma rede ou de participantes específicos do IX.br. Selecionar um cenário reinicia suas condições. Use **Resetar** para voltar ao Sudeste.
 
+## OSPF, MPLS e LDP
+
+Abra **Cenários Rápidos → OSPF · MPLS · LDP**. PE1 e PE2 são equipamentos de borda. P1, P2 e P3 formam o núcleo. Cada circuito ponto a ponto equivale a uma interface lógica em cada ponta. Um ROADM que só transporta o sinal não é um salto OSPF.
+
+1. **Observe a rota inicial**. PE1 → P1 → P2 → PE2 soma 10 + 10 + 10. Via P3, o custo é 20 + 20. O OSPF usa o caminho de custo 30, mesmo com mais saltos. No monitor, 80 Gb/s ocupam 36,36% dos 220 Gb/s do catálogo óptico.
+2. **Siga os rótulos**. PE1 insere 16002 (PUSH). P1 troca 16002 por 16003 (SWAP). P2 remove o rótulo (POP) antes da entrega IP em PE2. Essa retirada no penúltimo salto é chamada PHP. Com dois equipamentos diretamente ligados, o exercício mostra IP no único salto.
+3. **Altere o custo** de PE1–P1 para 30 e pressione Enter. A rota via P3 vence por 40 contra 50. Volte o custo para 10.
+4. **Desligue LDP em P1–P2**. Ainda há adjacência OSPF Full e sinal óptico. O serviço que exige um caminho MPLS completo perde a entrega. Selecione **IP via OSPF** e confirme a retomada. Volte para **MPLS via LDP**.
+5. **Marque Sincronizar LDP e OSPF**. A métrica anunciada do trecho passa a 65535 enquanto faltar LDP. O tráfego segue por P3. Se a alternativa também cair, o custo máximo pode continuar sendo o único caminho IP. Verifique a entrega MPLS separadamente.
+6. **Religue LDP**. Selecione PE1–P1 e simule o rompimento no painel de enlaces. Agora o circuito cai, a adjacência sai de Full e o OSPF recalcula a rota. Compare com **Backbone ADSS · 1+1** usando **Ativar protocolos**. Nesse cenário, após um corte a proteção pode preservar o circuito e a vizinhança.
+
+### Limites do exercício
+
+- A área 0 usa custos de 1 a 65535 nos dois sentidos. O cálculo SPF escolhe um único caminho, com desempate pela primeira rota encontrada. A convergência é imediata, sem temporizadores nem ECMP.
+- O estado LDP é simplificado por circuito. Os rótulos são fictícios e têm significado local. A simulação de serviço exige LDP em todo o caminho quando MPLS está selecionado. O laboratório não emula pacotes de controle nem configura equipamentos reais.
+- O fluxo selecionado substitui a carga automática nos circuitos entre roteadores e switches dos racks. A taxa é limitada pela menor banda contratada no caminho. O monitor aplica os limites do canal e testes manuais locais separadamente. BGP e os circuitos de acesso da OLT continuam independentes.
+
+Referências técnicas para estudo
+
+- [OSPFv2 e o cálculo SPF · RFC 2328, seção 16.1](https://www.rfc-editor.org/rfc/rfc2328#section-16.1)
+- [Arquitetura MPLS e PHP · RFC 3031, seção 3.16](https://www.rfc-editor.org/rfc/rfc3031#section-3.16)
+- [Distribuição de rótulos · RFC 5036](https://www.rfc-editor.org/rfc/rfc5036)
+- [Sincronização LDP e IGP · RFC 5443](https://www.rfc-editor.org/rfc/rfc5443)
+
 ## Monte uma rede do zero antes de simular falhas
 
 Em **Nova topologia**, crie um mapa vazio chamado **Lab Norte**. Use **Novo POP** para criar dois locais fictícios, A e B. Instale os equipamentos com **Novo equipamento** na ordem da tabela.
