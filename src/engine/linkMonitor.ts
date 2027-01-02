@@ -1,3 +1,4 @@
+import { protocolFlow } from './protocols';
 import type { Delivery } from './contentDelivery';
 import { bandwidthToGbps, routeUsesLink } from './networkSimulation';
 import { calculateLinkMetrics, opticalBudget } from './optics';
@@ -17,7 +18,7 @@ export const exampleLoad: LoadTest = { capacity: 50, rxPercent: 0.97798, txPerce
 
 // Local full-duplex counters. The automatic view follows the selected copy of
 // each protected circuit and counts only remote content on the northern route.
-export function measureLink(state: NetworkState, link: OpgwLink, delivery?: Delivery, tick = 0) {
+export function measureLink(state: NetworkState, link: OpgwLink, delivery?: Delivery, tick = 0, protocols = protocolFlow(state)) {
   const line = calculateLinkMetrics(link);
   const budget = opticalBudget(line);
   const cut = line.status === 'cut';
@@ -45,8 +46,9 @@ export function measureLink(state: NetworkState, link: OpgwLink, delivery?: Deli
         if (north && delivery.transport !== c.id) return;
         const rate = bandwidthToGbps(c.bandwidth);
         // Same waveform at every hop of a circuit. Return traffic models requests.
-        const forward = north ? delivery.remote : rate * (0.56 + 0.13 * Math.sin(tick * 0.6 + i));
-        const reverse = north ? forward * 0.03 : rate * (0.1 + 0.04 * Math.cos(tick * 0.5 + i));
+        const load = protocols?.loads.get(c.id);
+        const forward = load !== undefined ? Math.max(0, load) : north ? delivery.remote : rate * (0.56 + 0.13 * Math.sin(tick * 0.6 + i));
+        const reverse = load !== undefined ? Math.max(0, -load) : north ? forward * 0.03 : rate * (0.1 + 0.04 * Math.cos(tick * 0.5 + i));
         if (forward || reverse) count++;
         incoming += a < b ? reverse : forward;
         outgoing += a < b ? forward : reverse;

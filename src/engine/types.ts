@@ -177,11 +177,13 @@ export interface NetworkLogEntry {
   id: string;
   timestamp: string;
   severity: LogSeverity;
-  category: 'POP' | 'FIBRA' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
+  category: 'OSPF' | 'MPLS' | 'POP' | 'FIBRA' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
   message: string;
 }
 
 export interface NetworkState {
+  protocols?: import('./protocols').ProtocolConfig;
+  savedProtocols?: import('./protocols').ProtocolConfig;
   referenceSiteId?: string;
   mapView?: import('./mapView').MapView;
   sites: SiteNode[];

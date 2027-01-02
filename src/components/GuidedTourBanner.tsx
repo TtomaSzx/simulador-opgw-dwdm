@@ -75,6 +75,12 @@ const DIDACTIC_CHAPTERS: DidacticChapter[] = [
     summary: 'O IX.br permite trocar tráfego com outras redes. No exemplo, 60% dos bytes já estão em cache no Acre. Desative o peering, depois o trânsito, e compare o tráfego no backbone e a entrega local.',
     highlightActionLabel: 'Explorar IX.br e CDN',
   },
+  {
+    id: 11,
+    title: '11. OSPF e MPLS',
+    summary: 'O OSPF encontra o caminho de menor custo. O LDP distribui os rótulos para o MPLS. Desligue o LDP em P1–P2, compare a entrega em IP e MPLS e ative a sincronização para testar o desvio.',
+    highlightActionLabel: 'Simular o backbone MPLS',
+  },
 ];
 
 interface GuidedTourBannerProps {

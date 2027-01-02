@@ -2,7 +2,7 @@ import { addEquipment, blankTopology, updateRack } from './topologyEditor';
 import { createNorthNetwork } from './north';
 import { createInitialNetworkState } from './initialTopology';
 import {
-  addCircuit, addOpgwLink, createLogEntry,
+  addCircuit, addOpgwLink, createLogEntry, configureProtocols,
   cycleOltSplitter,
   recalculateNetworkState,
   setLinkStatus,
@@ -13,6 +13,7 @@ import {
 import type { NetworkState } from './types';
 
 export type ScenarioId =
+  | 'protocols'
   | 'adss'
   | 'north'
   | 'peering'
@@ -36,6 +37,11 @@ export interface PresetScenario {
 }
 
 export const PRESET_SCENARIOS: PresetScenario[] = [
+  {
+    id: 'protocols', label: 'OSPF · MPLS · LDP',
+    description: 'Ajuste os custos, interrompa o LDP e compare o caminho IP com a entrega MPLS.',
+    focusTab: 'optical', focusSiteId: 'pop-pe1', focusLinkId: 'fiber-01', focusCircuitId: 'cir-custom-1',
+  },
   {
     id: 'adss', label: 'Backbone ADSS · 1+1',
     description: 'Rompa o ADSS e acompanhe a proteção por dutos e cabo aéreo espinado.',
@@ -107,6 +113,37 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
   },
 ];
 
+function protocolNetwork() {
+  let state = blankTopology();
+  for (const [code, model, x, y] of [
+    ['PE1', 'Huawei NE40E', 95, 204], ['P1', 'DATACOM DM 4380', 315, 66],
+    ['P2', 'DATACOM DM 4770', 585, 66], ['PE2', 'Nokia 7750 SR', 805, 204],
+    ['P3', 'DATACOM DM 4270', 450, 330],
+  ] as const) {
+    const result = addEquipment(state, { code, name: model });
+    const id = result.site!.id;
+    state = updateRack(result.state, id, { type: 'install', spec: {
+      kind: code.startsWith('PE') ? 'router' : 'switch', model, label: code, asn: 65100,
+    } }).state;
+    state.sites = state.sites.map(site => site.id === id ? { ...site, x, y } : site);
+  }
+  const interfaces: Record<string, { cost: number; ospf: boolean; ldp: boolean }> = {};
+  for (const [a, b, distanceKm, cost] of [[0,1,95,10], [1,2,140,10], [2,3,85,10], [0,4,155,20], [4,3,125,20]]) {
+    const from = state.sites[a], to = state.sites[b];
+    const name = from.shortCode + '–' + to.shortCode;
+    state = addOpgwLink(state, { from: from.id, to: to.id, distanceKm, medium: a === 4 || b === 4 ? 'adss' : 'opgw',
+      transmissionLine: name }).state;
+    state = addCircuit(state, {
+      name, client: 'Backbone IP', bandwidth: '100G', vlan: 700 + state.links.length,
+      sourceSiteId: from.id, targetSiteId: to.id, sourceDevice: from.rack![0].id,
+      targetDevice: to.rack![0].id, dwdmChannelId: 'ch-21', protectionType: 'unprotected',
+    }).state;
+    interfaces[state.circuits.at(-1)!.id] = { cost, ospf: true, ldp: true };
+  }
+  return configureProtocols(state, { source: state.sites[0].rack![0].id, target: state.sites[3].rack![0].id,
+    demand: 80, mpls: true, sync: false, interfaces }, 'Laboratório OSPF · área 0');
+}
+
 function adssNetwork() {
   let state = blankTopology();
   for (const code of ['A', 'B', 'C']) {
@@ -131,6 +168,7 @@ function adssNetwork() {
 }
 
 export function applyPresetScenario(scenarioId: ScenarioId): NetworkState {
+  if (scenarioId === 'protocols') return protocolNetwork();
   if (scenarioId === 'adss') return adssNetwork();
   if (scenarioId === 'north' || scenarioId === 'peering') return recalculateNetworkState(createNorthNetwork());
   let state = recalculateNetworkState(createInitialNetworkState());

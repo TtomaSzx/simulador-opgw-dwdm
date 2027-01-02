@@ -5,6 +5,14 @@ Aplicação web interativa desenvolvida para demonstrar de forma visual e práti
 - **Acesso Online (GitHub Pages):** https://ttomaszx.github.io/simulador-opgw-dwdm/
 - **Repositório GitHub:** https://github.com/TtomaSzx/simulador-opgw-dwdm
 
+## OSPF, MPLS e LDP
+
+Abra **Cenários Rápidos → OSPF · MPLS · LDP** para testar dois caminhos entre PE1 e PE2. Altere o custo de PE1–P1 para 30 e pressione Enter. O caminho via P3 passa a ter o menor custo. Compare os rótulos, as cores do mapa e o monitor.
+
+Em uma topologia própria, use **Ativar protocolos** após criar um circuito entre dois roteadores ou switches de racks diferentes. Conecte os mesmos equipamentos em circuitos sucessivos para formar uma rota com vários saltos. Escolha a origem, o destino, a demanda e o encaminhamento IP ou MPLS. Desativar o laboratório restaura a carga automática e guarda os ajustes durante a sessão do mapa.
+
+O exercício usa uma área OSPF, custos simétricos por circuito e um fluxo unidirecional. O LDP distribui rótulos de transporte simulados. Os perfis didáticos não atestam suporte a funcionalidades ou licenças em modelos reais. Veja o [exercício de falhas e sincronização](docs/laboratorios-noc.md#ospf-mpls-e-ldp).
+
 ## Editor de topologias
 
 Clique em **Nova topologia** na barra acima do mapa. Dê um nome à simulação e escolha **Criar mapa vazio**. Só o catálogo de canais DWDM fica disponível para provisionamento.
