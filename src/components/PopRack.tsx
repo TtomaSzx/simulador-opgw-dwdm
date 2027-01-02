@@ -1,6 +1,7 @@
+import { accessPath, circuitPath, serviceOf } from '../engine/cabling';
 import { useState } from 'react';
-import { Plus, Power, Trash2, Server, Router, Radio, Cable } from 'lucide-react';
-import { deviceRate, kinds, session, rackSize } from '../engine/rack';
+import { Plus, Power, Trash2, Server, Router, Radio, Cable, Shield, PanelsTopLeft } from 'lucide-react';
+import { deviceRate, kinds, session, rackSize, topUnit, usedUnits } from '../engine/rack';
 import type { RackAction } from '../engine/topologyEditor';
 import type { Circuit, SiteNode } from '../engine/types';
 
@@ -8,16 +9,18 @@ interface Props {
   site: SiteNode;
   sites: SiteNode[];
   circuits: Circuit[];
+  openRack: (id: string, index: number) => void;
   install: (unit?: number) => void;
   change: (id: string, action: RackAction) => string | undefined;
 }
 
-export function PopRack({ site, sites, circuits, install, change }: Props) {
+export function PopRack({ site, sites, circuits, openRack, install, change }: Props) {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState('');
   const [removing, setRemoving] = useState('');
   const devices = site.rack ?? [];
-  const slots = rackSize(devices);
+  const slots = rackSize(devices, site.rackUnits);
+  const used = usedUnits(devices);
   const apply = (action: RackAction) => {
     setError(change(site.id, action) ?? '');
     if ('id' in action) setSelected(action.id);
@@ -28,10 +31,12 @@ export function PopRack({ site, sites, circuits, install, change }: Props) {
       <div><strong>{site.name}</strong><div>{site.shortCode} · {devices.length} no rack</div></div>
       <button className="btn btn-primary btn-sm" onClick={() => install()}><Plus size={14} />Instalar equipamento</button>
     </div>
+    <button className="btn btn-primary" onClick={() => openRack(devices[0]?.id ?? '', 0)}>Abrir rack interativo</button>
     <div className="cabinet" aria-label="Vista frontal do rack" role="group">
-      <div className="cabinet-title"><b>{site.shortCode} · RACK 01</b><span>{devices.length} / {slots} U</span></div>
+      <div className="cabinet-title"><b>{site.shortCode} · RACK 01</b><span>{used} / {slots} U</span></div>
       {Array.from({ length: slots }, (_, i) => {
-        const device = devices.find(d => d.unit === slots - i);
+        const device = devices.find(d => d.unit <= slots - i && topUnit(d) >= slots - i);
+        if (device && topUnit(device) !== slots - i) return null;
         const unit = String(slots - i).padStart(2, '0');
         if (!device) return <button key={i} className="cabinet-slot vacant" onClick={() => install(slots - i)}
           aria-label={'Instalar na posição U' + unit}><span>{unit}</span><span>+ Livre</span></button>;
@@ -44,11 +49,11 @@ export function PopRack({ site, sites, circuits, install, change }: Props) {
             panel?.focus({ preventScroll: true });
             panel?.scrollIntoView({ block: 'nearest' });
           }}>
-          <span>{unit}</span>
+          <span>{unit}{topUnit(device) !== device.unit && <><br />–<br />{device.unit}</>}</span>
           <span className="chassis">
             <span className="face-name"><b>{device.label}</b><small>{device.model}</small></span>
             <span className="face-ports" aria-hidden="true">
-              {device.ports.map(port => <i key={port.name} className={device.online && port.up ? 'lit' : ''} />)}
+              {device.ports.slice(0, 2).map(port => <i key={port.name} className={device.online && port.up ? 'lit' : ''} />)}
             </span>
             <span className={'face-light ' + condition}>{condition}</span>
           </span>
@@ -56,40 +61,44 @@ export function PopRack({ site, sites, circuits, install, change }: Props) {
       })}
       <div className="rack-grill" />
     </div>
-    <small>Vista frontal ilustrativa · 1 U por equipamento. Toque em Livre para instalar ou no equipamento para acessar as portas.</small>
+    <small>Vista compacta · selecione uma unidade livre para instalar. Abra o rack interativo para configurar portas, cabos e serviços.</small>
     {!devices.length && <div className="item-box">
       <strong>Rack vazio</strong>
-      <p>Escolha um switch, uma OLT, um roteador ou um sistema óptico. Para ligar a OLT, selecione um switch deste POP.</p>
+      <p>Instale um switch, uma OLT, um servidor, um firewall ou outro equipamento. Para ligar a OLT, selecione um switch deste POP.</p>
     </div>}
 
     {devices.map(d => {
-      const Icon = { switch: Server, olt: Radio, router: Router, optical: Cable }[d.kind];
+      const Icon = { switch: Server, olt: Radio, router: Router, optical: Cable, server: Server, firewall: Shield, patch: PanelsTopLeft }[d.kind];
       const services = circuits.filter(c => {
-        const terminal = devices.find(t => t.id === c.sourceDevice || t.id === c.targetDevice);
         return d.kind === 'optical' ? [c.workingPath, c.protectionPath, c.currentRoute].some(path => path.includes(site.id))
-          : terminal === d || terminal?.uplink === d.id;
+          : circuitPath(site, c).some(j => j.device.id === d.id);
       });
       return <article key={d.id} id={d.id} tabIndex={-1}
         className={'item-box lab' + (selected === d.id ? ' selected' : '')}>
         <div className="lab-row">
           <strong><Icon size={14} /> U{d.unit} · {d.label}</strong>
-          <button className={'btn btn-sm ' + (d.online ? 'btn-success' : 'btn-danger')}
+          {d.kind !== 'patch' && <button className={'btn btn-sm ' + (d.online ? 'btn-success' : 'btn-danger')}
             aria-label={(d.online ? 'Desligar ' : 'Ligar ') + d.label}
-            onClick={() => apply({ type: 'power', id: d.id })}><Power size={12} />{d.online ? 'ON' : 'OFF'}</button>
+            onClick={() => apply({ type: 'power', id: d.id })}><Power size={12} />{d.online ? 'ON' : 'OFF'}</button>}
         </div>
         <div className="rack">
-          <strong>{d.model}<small>{kinds[d.kind]} · {deviceRate(d)}G</small></strong>
-          {d.ports.map((port, index) => <button key={port.name} disabled={!d.online}
+          <strong>{d.model}<small>{kinds[d.kind]}{d.kind !== 'patch' && ' · ' + deviceRate(d) + 'G'}</small></strong>
+          {d.ports.length > 2 ? <button className="up" onClick={() => openRack(d.id, 0)}>
+            {d.kind === 'patch' ? '24 pares' : d.ports.length + ' portas'}<small>Inspecionar</small>
+          </button> : d.ports.map((port, index) => <button key={port.name} disabled={!d.online}
             aria-label={d.label + ' · ' + port.name} aria-pressed={d.online && port.up}
             onClick={() => apply({ type: 'port', id: d.id, index })}
             className={d.online && port.up ? 'up' : 'down'}>{port.name}
             <small>{d.online && port.up ? 'UP' : 'DOWN'}</small></button>)}
         </div>
+        {d.kind === 'server' && <span>{serviceOf(d)} · {d.stopped ? 'Parado' : d.online ? 'Ativo' : 'OFF'}</span>}
+        {d.kind === 'firewall' && <span>Bloqueios · {d.blocked?.join(', ') || 'Nenhum'}</span>}
         {d.kind === 'router' && <span>AS {d.asn} · A sessão BGP é simulada entre dois roteadores ligados por um circuito.</span>}
-        {d.kind === 'olt' && <span>{d.technology} · VLAN {d.vlan} · {d.uplink ? 'Uplink conectado' : 'Aguardando switch'}</span>}
+        {d.kind === 'olt' && <span>{d.technology} · VLAN {d.vlan} · {accessPath(site, d).at(-1)?.device.kind === 'switch' ? 'Uplink conectado' : 'Aguardando switch'}</span>}
         {(d.kind === 'olt' || d.kind === 'router') && <label>Conexão interna de {d.label}
-          <select className="text-input" value={d.uplink ?? ''}
+          <select className="text-input" value={d.uplink ?? (d.wired ? 'wired' : '')}
             onChange={e => apply({ type: 'connect', id: d.id, uplink: e.target.value })}>
+            {d.wired && !d.uplink && <option value="wired" disabled>Ver cabeamento no rack</option>}
             <option value="">{d.kind === 'olt' ? 'Sem conexão' : 'Direto à linha'}</option>
             {devices.filter(t => t.kind === 'switch').map(t =>
               <option key={t.id} value={t.id}>{t.label} · {t.model}</option>)}
@@ -97,7 +106,7 @@ export function PopRack({ site, sites, circuits, install, change }: Props) {
         </label>}
         {services.map(c => {
           const bgp = session(c, sites);
-          return <span key={c.id}>{c.name} · VLAN {c.vlan} · {c.activePath === 'down' ? 'DOWN' : 'UP'}
+          return <span key={c.id}>{c.name} · VLAN {c.vlan} · {c.activePath === 'down' ? 'DOWN' : c.serviceIssue ?? 'UP'}
             {d.kind === 'router' && bgp && <b> · {bgp.type} {bgp.status}</b>}</span>;
         })}
         {error && selected === d.id && <strong className="lab-alert" role="alert">{error}</strong>}

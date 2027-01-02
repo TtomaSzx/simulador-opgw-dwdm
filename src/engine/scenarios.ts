@@ -1,3 +1,4 @@
+import { rackScenario } from './rackScenario';
 import { addEquipment, blankTopology, updateRack } from './topologyEditor';
 import { createNorthNetwork } from './north';
 import { createInitialNetworkState } from './initialTopology';
@@ -13,6 +14,7 @@ import {
 import type { NetworkState } from './types';
 
 export type ScenarioId =
+  | 'rack'
   | 'protocols'
   | 'adss'
   | 'north'
@@ -37,6 +39,11 @@ export interface PresetScenario {
 }
 
 export const PRESET_SCENARIOS: PresetScenario[] = [
+  {
+    id: 'rack', label: 'Rack · Servidores e firewall',
+    description: 'Siga os cabos do datacenter e teste bloqueios por serviço.',
+    focusTab: 'switches', focusSiteId: 'pop-dc', focusLinkId: 'fiber-01', focusCircuitId: 'cir-custom-1',
+  },
   {
     id: 'protocols', label: 'OSPF · MPLS · LDP',
     description: 'Ajuste os custos, interrompa o LDP e compare o caminho IP com a entrega MPLS.',
@@ -168,6 +175,7 @@ function adssNetwork() {
 }
 
 export function applyPresetScenario(scenarioId: ScenarioId): NetworkState {
+  if (scenarioId === 'rack') return rackScenario();
   if (scenarioId === 'protocols') return protocolNetwork();
   if (scenarioId === 'adss') return adssNetwork();
   if (scenarioId === 'north' || scenarioId === 'peering') return recalculateNetworkState(createNorthNetwork());

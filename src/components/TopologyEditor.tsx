@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { MapPlus, Plus, Server, X } from 'lucide-react';
-import { catalog, deviceRate, kinds, freeUnits, type DeviceSpec, type Kind } from '../engine/rack';
+import { catalog, deviceRate, kinds, freeUnits, heightOf, portCounts, rackSizes, type DeviceSpec, type Kind } from '../engine/rack';
 import type { SiteNode } from '../engine/types';
 
 export type EditorMode = 'map' | 'pop' | 'equipment';
 export interface EditorRequest {
   map: string;
-  pop?: { name: string; code: string };
+  pop?: { name: string; code: string; rackUnits?: number };
   siteId?: string;
   device?: DeviceSpec;
 }
@@ -30,6 +30,8 @@ export function TopologyDialog({ current, names, mode, sites, selected, initialU
   const [error, setError] = useState('');
   const editable = sites.filter(s => s.rack);
   const [siteId, setSiteId] = useState(editable.find(s => s.id === selected)?.id ?? editable[0]?.id ?? '');
+  const [rackUnits, setRackUnits] = useState<number | undefined>(12);
+  const [count, setCount] = useState(24);
   const [unit, setUnit] = useState(initialUnit);
   const [kind, setKind] = useState<Kind>('switch');
   const [model, setModel] = useState(catalog.switch[0]);
@@ -42,9 +44,11 @@ export function TopologyDialog({ current, names, mode, sites, selected, initialU
   const newPop = mode === 'pop' || (install && (fresh || !siteId));
   const rack = newPop ? [] : editable.find(s => s.id === siteId)?.rack ?? [];
   const switches = rack.filter(d => d.kind === 'switch');
-  const available = freeUnits(rack);
+  const fixed = newPop ? rackUnits : editable.find(s => s.id === siteId)?.rackUnits;
+  const height = heightOf({ kind, model, label });
+  const available = freeUnits(rack, fixed, height);
   const spec: DeviceSpec = {
-    kind, model, label, unit: unit && available.includes(unit) ? unit : available[0],
+    kind, model, label, portCount: kind === 'switch' ? count : undefined, unit: unit && available.includes(unit) ? unit : available[0],
     vlan: kind === 'olt' ? Number(vlan) : undefined,
     technology: kind === 'olt' ? technology : undefined,
     asn: kind === 'router' ? Number(asn) : undefined,
@@ -64,7 +68,7 @@ export function TopologyDialog({ current, names, mode, sites, selected, initialU
       if (fresh && names.some(n => n.toLocaleLowerCase() === target.toLocaleLowerCase())) {
         return setError('Já existe um mapa com esse nome.');
       }
-      const message = onCreate({ map: target, pop: newPop ? { name, code } : undefined,
+      const message = onCreate({ map: target, pop: newPop ? { name, code, rackUnits } : undefined,
         siteId: newPop ? undefined : siteId, device: install ? spec : undefined });
       if (message) setError(message);
       else close();
@@ -100,10 +104,17 @@ export function TopologyDialog({ current, names, mode, sites, selected, initialU
             value={code} onChange={e => setCode(e.target.value.toUpperCase())} />
         </label>
       </div>}
+      {newPop && <label>Tamanho do rack
+        <select className="text-input" value={rackUnits ?? ''} onChange={e => setRackUnits(Number(e.target.value) || undefined)}>
+          {rackSizes.map(n => <option value={n} key={n}>{n} U</option>)}
+          <option value="">Automático · cresce de 6 em 6 U</option>
+        </select>
+      </label>}
       {install ? <>
-        <label>Posição no rack
+        <label>Posição no rack · {height} U
           <select className="text-input" value={spec.unit} onChange={e => setUnit(Number(e.target.value))}>
-            {available.map(n => <option key={n} value={n}>U{n} · Livre</option>)}
+            {!available.length && <option>Sem espaço contínuo</option>}
+            {available.map(n => <option key={n} value={n}>U{n}{height > 1 && '–' + (n + height - 1)} · Livre</option>)}
           </select>
         </label>
         <label>Tipo de equipamento
@@ -121,6 +132,13 @@ export function TopologyDialog({ current, names, mode, sites, selected, initialU
             {catalog[kind].map(m => <option key={m}>{m}</option>)}
           </select>
         </label>
+        {kind === 'switch' && <label>Portas no painel simulado
+          <select className="text-input" value={count} onChange={e => setCount(Number(e.target.value))}>
+            {portCounts.map(n => <option key={n} value={n}>{n} portas</option>)}
+          </select>
+        </label>}
+        {kind === 'server' && <span>Conecte uma NIC a um switch no rack interativo. O cabo pode passar por um patch panel e um firewall.</span>}
+        {kind === 'firewall' && <span>Firewall transparente. Conecte cada par de portas entre um servidor e o switch.</span>}
         <label>Identificação no rack
           <input className="text-input" maxLength={32} placeholder="Automática se ficar em branco"
             value={label} onChange={e => setLabel(e.target.value)} />
@@ -147,7 +165,7 @@ export function TopologyDialog({ current, names, mode, sites, selected, initialU
             {switches.map(d => <option key={d.id} value={d.id}>{d.label} · {d.model}</option>)}
           </select>
         </label>}
-        <span>Perfil didático de até {deviceRate(spec)}G por serviço.
+        <span>{kind === 'patch' ? 'Passagem passiva entre a frente e o verso de cada posição.' : 'Perfil didático de até ' + deviceRate(spec) + 'G por serviço.'}
           {kind === 'optical' && ' O sistema de linha atende ao POP inteiro. Configure EDFA e Raman por enlace.'}</span>
       </> : newPop ? <span>O rack começa vazio. Instale os equipamentos individualmente após criar o POP.</span>
         : <span>Comece sem POPs, equipamentos, enlaces ou circuitos. Use o seletor de topologias para voltar ao mapa atual.</span>}
@@ -160,9 +178,10 @@ export function TopologyDialog({ current, names, mode, sites, selected, initialU
   </dialog>;
 }
 
-export function TopologyBar({ current, names, onSwitch, onOpen }: Pick<Props, 'current' | 'names'> & {
+export function TopologyBar({ current, names, onSwitch, onOpen, openRack }: Pick<Props, 'current' | 'names'> & {
   onSwitch: (name: string) => void;
   onOpen: (kind: EditorMode) => void;
+  openRack?: () => void;
 }) {
   return <nav className="topology-bar" aria-label="Editor de topologia">
     <button className="btn btn-primary start-map" onClick={() => onOpen('map')}><MapPlus size={16} />Nova topologia</button>
@@ -173,5 +192,6 @@ export function TopologyBar({ current, names, onSwitch, onOpen }: Pick<Props, 'c
     </label>
     <button className="btn" onClick={() => onOpen('pop')}><Server size={15} />Novo POP</button>
     <button className="btn" onClick={() => onOpen('equipment')}><Plus size={15} />Novo equipamento</button>
+    {openRack && <button className="btn btn-primary" onClick={openRack}><Server size={15} />Rack interativo</button>}
   </nav>;
 }

@@ -219,7 +219,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
             const channelsOnLink = new Set<string>();
             if (layerMode === 'dwdm' && carrying) {
               for (const c of circuits) {
-                if (c.activePath !== 'down' && routeUsesLink(c.currentRoute, link.id, links, c.currentLinkIds)) {
+                if (!c.serviceIssue && c.activePath !== 'down' && routeUsesLink(c.currentRoute, link.id, links, c.currentLinkIds)) {
                   channelsOnLink.add(c.dwdmChannelId);
                 }
               }
@@ -437,7 +437,7 @@ export const TopologyMap: React.FC<TopologyMapProps> = ({
                 </text>
                 {site.rack && site.rack.length > 0 && <text x="0" y={isEndpointOfSelected ? 68 : 57}
                   textAnchor="middle" fontSize="10.5" fontWeight="600" fill="var(--accent-primary)">
-                  {[...new Set(site.rack.map(d => ({ switch: 'SW', olt: 'OLT', router: 'L3', optical: 'DWDM' })[d.kind]))].join(' · ')}
+                  {[...new Set(site.rack.map(d => ({ switch: 'SW', olt: 'OLT', router: 'L3', optical: 'DWDM', server: 'SRV', firewall: 'FW', patch: 'PP' })[d.kind]))].join(' · ')}
                 </text>}
                 {site.olt && <text x={site.id === 'cps' ? -16 : 0} y={isEndpointOfSelected ? 67 : 56} textAnchor="middle"
                   fontSize="10" fill="var(--text-secondary)">OLT FiberHome</text>}
