@@ -27,7 +27,21 @@ Também é possível começar em **Novo equipamento** e selecionar **Nova topolo
 
 ## Rack e redundância entre dois POPs
 
-Em **POP e rack**, toque numa posição livre para instalar um equipamento nela. Toque no painel frontal do equipamento para inspecionar as portas, desligá-lo ou removê-lo. O rack didático cresce em blocos de seis posições. Cada equipamento ocupa uma posição ilustrativa. Equipamentos vinculados a circuitos ou uplinks continuam protegidos contra remoção.
+Em **POP e rack**, toque numa posição livre para instalar um equipamento nela. Toque no painel frontal do equipamento para inspecionar as portas, desligá-lo ou removê-lo. Equipamentos com cabos, circuitos ou uplinks vinculados ficam protegidos contra remoção.
+
+### Rack interativo
+
+Em **Cenários Rápidos → Rack · Servidores e firewall**, abra o datacenter de exemplo. Em mapas próprios, abra **Rack interativo** na barra do editor após criar o primeiro POP.
+
+- Escolha o tamanho do rack no cadastro do POP ou no painel do rack. Há opções de 6, 9, 12, 16, 18, 24, 32, 36, 42 e 48 U, além de expansão automática em blocos de 6 U. Reduzir o tamanho preserva as posições. Se algum equipamento ficar de fora, a alteração é recusada.
+- Cada servidor de aplicação, DNS ou banco ocupa 2 U e o NAS ocupa 4 U. Os demais equipamentos ocupam 1 U. As posições são contíguas a partir da unidade escolhida.
+- Em **Novo equipamento**, selecione um switch DATACOM e 8, 16, 24, 32 ou 48 portas. Essa escolha altera o painel didático, sem afirmar a quantidade de portas físicas de um modelo comercial.
+- Clique em uma porta para identificá-la, desligá-la ou conectá-la a outra no mesmo rack. Nomeie o cabo e escolha Cat6 UTP, fibra OM4, fibra OS2 ou DAC. As cores identificam o meio. O modelo local não calcula perdas ou compatibilidade de conectores.
+- Use **Ir à outra ponta** ou siga a **Rota no rack**. O percurso local atravessa patch panels e pares do firewall e termina no primeiro equipamento ativo de destino. É possível copiar ou exportar o percurso em CSV. Entre POPs, use circuitos e **Ver POP remoto**.
+- Para testar um servidor, ligue uma NIC ao switch, diretamente ou através do firewall. Provisione um circuito escolhendo a NIC como terminal. A porta de switch com cabo já está ocupada. Para um circuito entregue diretamente em um switch, escolha uma porta livre.
+- O firewall transparente tem quatro pares de portas. O bloqueio por serviço afeta os fluxos que passam por ele e mantém o estado do transporte. O simulador não implementa inspeção de pacotes ou regras de um fabricante específico.
+
+### Fibras redundantes
 
 Em **Enlaces → Novo Enlace**, escolha **OPGW**, **ADSS**, **Aéreo espinado**, **Subterrâneo · Dutos** ou **Aéreo · Genérico**. Para criar um anel de dois POPs, cadastre duas rotas físicas distintas entre os mesmos locais. Depois crie um circuito com **Proteção 1+1**. A rota mais curta começa como principal. Os códigos AÉR, ADSS, ESP, SUB e OPGW distinguem as fibras no desenho, no monitor, nos circuitos e nas manobras.
 

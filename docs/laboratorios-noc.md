@@ -2,6 +2,18 @@
 
 As rotas, políticas, taxas de cache, IPs e distâncias são exemplos. Não representam medições de uma rede ou de participantes específicos do IX.br. Selecionar um cenário reinicia suas condições. Use **Resetar** para voltar ao Sudeste.
 
+## Datacenter, cabeamento e firewall
+
+Abra **Cenários Rápidos → Rack · Servidores e firewall**. O rack DC contém 11 U ocupadas de 12 U. O rack do POP remoto tem 6 U. Três serviços de 10G compartilham o enlace ADSS. No monitor, confira a quantidade de fluxos ativos. As taxas variam a cada amostra.
+
+1. **Rastreie a aplicação.** Selecione a NIC 1 de Aplicação. Role o painel de detalhes até **Rota no rack**. O cabo APP-05 chega à parte traseira da posição 5 do patch panel. Na frente, LAN-05 segue até a porta 1 do firewall. A porta 2 sai para a porta 5 do Core 01 por fibra OM4. Exporte o CSV e compare os identificadores.
+2. **Bloqueie apenas HTTPS.** Selecione a porta 1 do firewall. Em **Política do firewall**, bloqueie HTTPS. A aplicação perde a entrega, enquanto SQL e backup continuam ativos. Feche o rack e confira dois fluxos no monitor. O enlace permanece íntegro. Volte ao rack e permita HTTPS.
+3. **Simule uma falha de alimentação.** Desligue o firewall. Aplicação e banco de dados dependem dele. O backup continua pela porta 48 do Core 01. Religue o firewall e confirme a recuperação dos três serviços.
+4. **Isole uma porta.** Desligue apenas a porta 48 no Core 01. A falha afeta o backup. Religue a porta e pare o serviço no próprio NAS. Compare os eventos no log do NOC e a disponibilidade do circuito.
+5. **Expanda o rack.** Tente reduzir o rack DC para 6 U e confira a posição em conflito. Aumente para 42 U, marque **Ocultar vazios** e confirme que as rotas continuam iguais.
+
+No laboratório, o patch panel é passivo. A posição frontal se liga à traseira de mesmo número. O firewall encaminha entre os pares 1–2, 3–4, 5–6 e 7–8. As regras se aplicam por tipo de serviço e a categoria Outros abrange circuitos sem servidor. O percurso local fica dentro de um POP. As ligações entre POPs continuam no mapa de fibras.
+
 ## OSPF, MPLS e LDP
 
 Abra **Cenários Rápidos → OSPF · MPLS · LDP**. PE1 e PE2 são equipamentos de borda. P1, P2 e P3 formam o núcleo. Cada circuito ponto a ponto equivale a uma interface lógica em cada ponta. Um ROADM que só transporta o sinal não é um salto OSPF.
@@ -44,7 +56,7 @@ Ligue A e B com um enlace de 140 km. Crie dois circuitos de 10G sem proteção. 
 3. Rompa o enlace. Compare a perda de sinal com o caso anterior. Os dois circuitos caem e a sessão eBGP aparece como **Down**. Repare o enlace e confira **Established**.
 4. Acrescente um POP C com ROADM e enlaces A–C e C–B. Crie um novo circuito de 1G com proteção 1+1 em outro canal. Repita o corte A–B. Confira a rota via C e desligue o ROADM para observar a perda da proteção.
 
-O rack usa duas portas funcionais por equipamento e um sistema óptico compartilhado por POP quando instalado. O simulador infere a sessão pelo estado do circuito entre roteadores e compara os ASNs para distinguir iBGP de eBGP. As taxas e portas são simplificações para o exercício. Para comparar custos de transporte, peering e cache, volte a **Simulação → Cenários prontos**.
+O rack reserva portas individuais no switch e permite um sistema óptico compartilhado por POP quando instalado. O simulador infere a sessão pelo estado do circuito entre roteadores e compara os ASNs para distinguir iBGP de eBGP. As taxas e portas são simplificações para o exercício. Para comparar custos de transporte, peering e cache, volte a **Simulação → Cenários prontos**.
 
 ## Compare ADSS, dutos e aéreo espinado
 

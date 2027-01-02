@@ -1,7 +1,8 @@
 import { protocolFlow, type ProtocolConfig } from './protocols';
 import { popConnectivity } from './connectivity';
 import { media } from './fiberMedia';
-import { rackIssue } from './rack';
+import { availableSwitchPort, cableAt, circuitAt, pin, serviceIssue } from './cabling';
+import { endpoint, rackIssue } from './rack';
 import { equipSite, type SwitchModel } from './equipment';
 import { ampNames, calculateLinkMetrics } from './optics';
 import { bestNorthRoute } from './north';
@@ -227,7 +228,7 @@ export function checkRouteHealth(
     const from = site.id === circuit.sourceSiteId;
     const to = site.id === circuit.targetSiteId;
     const error = rackIssue(site, from ? circuit.sourceDevice : circuit.targetDevice, circuit.vlan,
-      bandwidthToGbps(circuit.bandwidth), !from && !to);
+      bandwidthToGbps(circuit.bandwidth), !from && !to, from ? circuit.sourcePort : circuit.targetPort);
     if (error) return { ok: false, reason: error };
   }
   // Check L2 Switch ports and VLANs at ingress and egress sites
@@ -294,7 +295,7 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
         );
       } else if (prevActive === 'down') {
         newLogs.unshift(
-          createLogEntry('success', 'FIBRA', `${circuit.name}: conectividade restabelecida.`)
+          createLogEntry('success', 'CIRCUITO', `${circuit.name}: conectividade restabelecida.`)
         );
       }
       return {
@@ -346,7 +347,7 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
       newLogs.unshift(
         createLogEntry(
           'critical',
-          'FIBRA',
+          'CIRCUITO',
           `${circuit.name}: circuito INTERROMPIDO — ${primaryCheck.reason}`
         )
       );
@@ -362,6 +363,15 @@ export function recalculateNetworkState(state: NetworkState): NetworkState {
     };
   });
 
+  for (const c of updatedCircuits) {
+    if (!c.sourceDevice && !c.targetDevice) continue;
+    const issue = serviceIssue(state.sites, c);
+    if (issue !== c.serviceIssue) {
+      const message = issue ?? 'restrição de serviço removida';
+      newLogs.unshift(createLogEntry(issue ? 'warning' : 'info', 'POP', c.name + ' · ' + message));
+      c.serviceIssue = issue;
+    }
+  }
   const updatedSites = state.sites.map((site) => {
     if (!site.router) return site;
     const hasLocalInterfaceUp = site.router.interfaces.some((i) => i.status === 'up');
@@ -1172,6 +1182,8 @@ export function addOpgwLink(
 }
 
 export interface AddCircuitInput {
+  requestedSourcePort?: number;
+  requestedTargetPort?: number;
   sourceDevice?: string;
   targetDevice?: string;
   name: string;
@@ -1230,10 +1242,25 @@ export function addCircuit(
     if (uplink) return bandwidthToGbps(uplink.speed) >= requestedGbps ? uplink : undefined;
     return local.find(port => !port.oltUplink && bandwidthToGbps(port.speed) >= requestedGbps);
   };
+  const assigned: { sourcePort?: number; targetPort?: number } = {};
   for (const id of [input.sourceSiteId, input.targetSiteId]) {
     const site = state.sites.find(s => s.id === id);
     if (site?.rack) {
-      const error = rackIssue(site, id === input.sourceSiteId ? input.sourceDevice : input.targetDevice, vlan, requestedGbps);
+      const src = id === input.sourceSiteId;
+      const terminal = endpoint(site, src ? input.sourceDevice : input.targetDevice);
+      const key = src ? 'sourcePort' : 'targetPort';
+      const requested = src ? input.requestedSourcePort : input.requestedTargetPort;
+      if (terminal?.kind === 'switch') {
+        const index = requested ?? availableSwitchPort(site, terminal, state.circuits);
+        if (!terminal.ports[index] || cableAt(site.cables ?? [], pin(terminal.id, index)) ||
+            circuitAt(state.circuits, terminal.id, index)) {
+          return { state, error: terminal.label + ' · selecione uma porta livre.' };
+        }
+        assigned[key] = index;
+      } else if (terminal?.kind === 'server' || terminal?.kind === 'firewall') {
+        assigned[key] = requested ?? 0;
+      }
+      const error = rackIssue(site, terminal?.id, vlan, requestedGbps, false, assigned[key]);
       if (error) return { state, error };
       continue;
     }
@@ -1267,6 +1294,7 @@ export function addCircuit(
   });
 
   const newCircuit: Circuit = {
+    ...assigned,
     id: 'cir-custom-' + (state.circuits.length + 1),
     name: input.name.trim() || `Circuito ${input.sourceSiteId.toUpperCase()} ↔ ${input.targetSiteId.toUpperCase()}`,
     client: input.client.trim() || 'Cliente Customizado',

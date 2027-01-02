@@ -107,8 +107,9 @@ export function protocolFlow(state: NetworkState) {
   const { source, target, mpls } = config;
   const { hops, cost } = shortestPath(edges, source, target);
   const missing = mpls && hops.find(h => !h.edge.operational);
+  const blocked = hops.find(h => h.edge.circuit.serviceIssue);
   const problem = !hops.length ? 'OSPF sem rota até o destino'
-    : missing ? 'LDP indisponível em ' + missing.edge.circuit.name + ' · caminho MPLS interrompido' : '';
+    : missing ? 'LDP indisponível em ' + missing.edge.circuit.name + ' · caminho MPLS interrompido' : blocked?.edge.circuit.serviceIssue ?? '';
   const capacity = hops.length ? Math.min(...hops.map(h => parseInt(h.edge.circuit.bandwidth))) : 0;
   const delivered = problem ? 0 : Math.min(config.demand, capacity);
   // One transport label for the destination loopback, implicit null at egress.

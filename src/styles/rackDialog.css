@@ -1,0 +1,137 @@
+body:has(.ru-modal[open]) { overflow: hidden; }
+.ru-modal {
+  --edge: #31425c;
+  --muted: #a7bbd2;
+  padding: 0;
+  background: #0c1424;
+  color: #edf5ff;
+  color-scheme: dark;
+  width: min(1430px, 97vw);
+  height: min(960px, 94dvh);
+  max-width: none;
+  max-height: none;
+  border: 1px solid #465b79;
+  border-radius: 15px;
+  box-shadow: 0 24px 90px #03061196;
+  font: .82rem/1.46 var(--font-sans);
+}
+.ru-modal[open] { display: flex; flex-direction: column; }
+.ru-modal::backdrop { background: #030816a8; }
+.ru-modal header, .ru-flex, .ru-modal strong, .ru-heading, .ru-options, .ru-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ru-modal header, .ru-flex { justify-content: space-between; }
+.ru-modal header { padding: 15px 18px; background: #18243a; border-bottom: 1px solid var(--edge); }
+.ru-modal header strong { font-size: 1rem; margin-right: 8px; }
+.ru-modal small { color: var(--muted); font-size: .74rem; }
+.ru-modal button, .ru-modal select, .ru-modal input:not([type=checkbox]), .ru-modal textarea {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #1c2a41;
+  color: inherit;
+  border: 1px solid #405571;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.ru-modal button:hover:not(:disabled) { border-color: #7dd3fc; background: #243b5a; }
+.ru-modal button:disabled { opacity: .55; cursor: default; }
+.ru-modal button.ru-primary { color: #bce9ff; background: #103b61; border-color: #1d80bf; }
+.ru-modal .ru-ok { color: #66e6bc; }
+.ru-modal .ru-down { color: #ff9393; }
+.ru-modal .ru-layout { min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 338px; flex: 1; }
+.ru-modal .ru-main { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.ru-options { gap: 6px 14px; }
+.ru-options label:first-of-type { margin-left: auto; }
+.ru-options b, .ru-options span { font-family: var(--font-mono); }
+.ru-modal input[type=checkbox] { vertical-align: middle; accent-color: #38bdf8; }
+.ru-scroll { overflow: auto; scrollbar-color: #415573 #101a2a; }
+.ru-body { position: relative; display: grid; gap: 3px; min-width: 0; container-type: inline-size; }
+.ru-unit { display: grid; grid-template-columns: 42px minmax(0, 1fr); border: 1px solid var(--edge); border-left: 4px solid; border-radius: 8px; background: linear-gradient(115deg,#1d2a42,#111e33); }
+.ru-position { display: grid; place-content: center; border-right: 1px solid var(--edge); background: #0b132433; font: .73rem/1.25 var(--font-mono); color: var(--muted); text-align: center; }
+.ru-face { display: grid; gap: 7px; padding: 9px 12px 12px; min-width: 0; }
+.ru-heading b { font-size: .87rem; overflow-wrap: anywhere; }
+.ru-heading span { border-radius: 4px; background: #273959; color: #9fd4ff; font: 600 .65rem var(--font-mono); padding: 3px 6px; }
+.ru-heading small { font: .72rem var(--font-mono); }
+.ru-heading button { font: 600 .69rem var(--font-mono); padding: 4px 7px; margin-left: auto; }
+.ru-bank { display: flex; align-items: center; gap: 6px; }
+.ru-bank small { width: 39px; font-size: .69rem; }
+.ru-ports { display: grid; flex: 1; grid-template-columns: repeat(24, minmax(0,1fr)); gap: 4px; }
+.ru-modal .ru-port {
+  padding: 0;
+  border-radius: 5px;
+  height: 30px;
+  background: #202f49;
+  color: #bccbe1;
+  box-shadow: inset 0 -3px #0a1325aa;
+  font: 600 .73rem var(--font-mono);
+}
+.ru-port.occupied { color: #b5ffdf; border-color: #2f967c; background: #115244; }
+.ru-port.off { color: #ffcbcb; border-color: #fe7070; background: #6b2437; }
+.ru-port[data-selected=true] { outline: 2px solid #87d7ff; outline-offset: 1px; background: #075880; color: #fff; }
+.ru-modal .ru-vacant { background: #101929; border: 1px dashed #30425a; color: #96a9c1; font: .72rem var(--font-mono); }
+.ru-wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ru-key { font-size: .72rem; color: var(--muted); gap: 5px 15px; }
+.ru-modal aside {
+  overflow: auto;
+  border-left: 1px solid var(--edge);
+  padding: 13px;
+  background: #111c30;
+}
+.ru-card, .ru-stack { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; overflow-wrap: anywhere; }
+.ru-card { background: #18253b; border: 1px solid var(--edge); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.ru-card strong { font-size: .9rem; }
+.ru-card .ru-peer { text-align: left; color: #9fdfff; }
+.ru-card input:not([type=checkbox]) { flex: 1; }
+.ru-card input:not([type=checkbox]), .ru-card select { background: #0d192d; }
+.ru-stack :is(input,select) { width: 100%; margin-top: 4px; }
+.ru-card textarea { width: 100%; min-height: 9em; }
+.ru-route { margin: 0 0 0 7px; padding-left: 15px; border-left: 1px dashed #52698b; list-style: none; }
+.ru-route li { position: relative; }
+.ru-route li::before { content: ''; position: absolute; bottom: 22px; left: -19px; background: #7ecfff; width: 7px; height: 7px; border-radius: 50%; }
+.ru-route li > small { display: block; margin: 7px 0; }
+.ru-route button { display: block; text-align: left; width: 100%; background: #101a2d; padding: 6px 9px; }
+.ru-route button small { display: block; }
+@container (max-width: 785px) {
+  .ru-ports { grid-template-columns: repeat(12, minmax(0,1fr)); }
+  .ru-heading small { order: 2; flex-basis: 100%; }
+}
+@container (max-width: 475px) {
+  .ru-ports { grid-template-columns: repeat(6, minmax(0,1fr)); }
+  .ru-unit { grid-template-columns: 29px minmax(0,1fr); }
+  .ru-face { padding: 7px; }
+  .ru-bank { display: block; }
+  .ru-heading span { display: none; }
+  .ru-position { font-size: .65rem; }
+}
+@media (max-width: 850px) {
+  .ru-modal { width: 100%; height: 100dvh; border-radius: 0; }
+  .ru-modal header { padding: 8px; }
+  .ru-modal .ru-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0, 56fr) minmax(0,44fr); }
+  .ru-modal .ru-main { padding: 8px; gap: 6px; }
+  .ru-modal aside { border-top: 2px solid #415573; padding: 8px; }
+  .ru-options label:first-of-type { margin-left: 0; }
+  .ru-key { display: none; }
+  .ru-modal header .ru-flex { width: 100%; }
+  .ru-modal header select { flex: 1; }
+  .ru-modal .ru-port { height: 34px; }
+  .ru-modal .ru-main p { margin: 0; }
+}
+@media (max-height: 540px) {
+  .ru-modal .ru-layout { overflow-y: auto; grid-template-rows: auto; }
+  .ru-modal .ru-main, .ru-modal aside { min-height: 300px; }
+}
+.ru-heading b, .ru-heading button, .ru-port span { z-index: 1; text-shadow: 0 1px 3px #040915, 0 0 3px #040915; }
+.ru-services { display: flex; gap: 6px; overflow-x: auto; flex: none; }
+.ru-services:empty { display: none; }
+.ru-services button { flex: none; font-size: .74rem; padding: 4px 9px; }
+.ru-modal .ru-main { min-width: 0; }
+.ru-card .ru-stack button { font-size: .76rem; }

@@ -1,3 +1,5 @@
+import { RackDialog } from './components/RackDialog';
+import { circuitPath, pin } from './engine/cabling';
 import { ProtocolLab } from './components/ProtocolLab';
 import { protocolFlow } from './engine/protocols';
 import { NetworkTelemetry } from './components/NetworkTelemetry';
@@ -85,6 +87,8 @@ export function App() {
 
   const north = activeScenarioId === 'north' || activeScenarioId === 'peering';
   const [policy, setPolicy] = useState(() => initialPolicy(false));
+  const [rackPin, setRackPin] = useState<string>();
+  const selectedRack = network.sites.find(s => s.rack && s.id === selectedSiteId) ?? network.sites.find(s => s.rack);
   const [rackUnit, setRackUnit] = useState<number>();
   const [editor, setEditor] = useState<EditorMode | null>(null);
   const [mapName, setMapName] = useState(demoName);
@@ -189,9 +193,12 @@ export function App() {
   };
 
   const handleRunScenario = (scenario: PresetScenario) => {
-    if (scenario.id === 'protocols') setTourOpen(false);
+    if (scenario.id === 'protocols' || scenario.id === 'rack') setTourOpen(false);
+
     setPolicy(initialPolicy(scenario.id === 'peering'));
-    setNetwork(applyPresetScenario(scenario.id));
+    const next = applyPresetScenario(scenario.id);
+    if (scenario.id === 'rack') setRackPin(circuitPath(next.sites[0], next.circuits[0])[0].key);
+    setNetwork(next);
     setActiveScenarioId(scenario.id);
     setLayerMode('all');
     setInspectorTab(scenario.focusTab);
@@ -322,6 +329,8 @@ export function App() {
           >
             Enlaces: {healthyLinksCount}/{network.links.length}
           </span>
+          {network.circuits.some(c => c.serviceIssue) &&
+            <span className="metric-pill crit">Serviços restritos: {network.circuits.filter(c => c.serviceIssue).length}</span>}
           {isolated > 0 && <span role="status" className="metric-pill crit">POPs isolados: {isolated}</span>}
           {switchedCount > 0 && (
             <span className="metric-pill warn">Proteção 1+1: {switchedCount}</span>
@@ -356,7 +365,12 @@ export function App() {
         </div>
       </header>
 
-      <TopologyBar current={mapName} names={names} onSwitch={switchMap} onOpen={setEditor} />
+      {rackPin !== undefined && selectedRack && <RackDialog key={selectedRack.id} initial={rackPin}
+        site={selectedRack} sites={network.sites} circuits={network.circuits} change={changeRack}
+        close={() => setRackPin(undefined)}
+        selectSite={(id, key) => { setSelectedSiteId(id); setRackPin(key ?? ''); setInspectorTab('switches'); }}
+        install={unit => { setSelectedSiteId(selectedRack.id); setRackUnit(unit); setEditor('equipment'); }} />}
+      <TopologyBar openRack={selectedRack ? () => setRackPin('') : undefined} current={mapName} names={names} onSwitch={switchMap} onOpen={setEditor} />
       {editor && <TopologyDialog initialUnit={rackUnit} current={mapName} names={names} mode={editor} sites={network.sites} selected={selectedSiteId}
         close={() => { setRackUnit(undefined); setEditor(null); }} onCreate={createMapOrEquipment} />}
 
@@ -389,7 +403,18 @@ export function App() {
             <b>Rota ativa · {getRouteLinks(adssCircuit.currentRoute, network.links, adssCircuit.currentLinkIds)
               .map(linkCode).join(' → ') || 'Serviço interrompido'}</b>
           </section>}
-          {(custom || network.sites.some(s => s.rack)) && !north &&
+          {activeScenarioId === 'rack' && <section className="card lab north-lab">
+            <strong>Datacenter · Simulação de serviços</strong>
+            <span>No rack, selecione Firewall 01 e bloqueie HTTPS. Compare a entrega da aplicação com o banco de dados e o backup. A fibra continua ativa.</span>
+            <div className="lab-row">
+              {network.circuits.map(c => <button key={c.id} className="btn btn-sm" onClick={() => {
+                const origin = network.sites.find(s => s.id === c.sourceSiteId)!;
+                setSelectedSiteId(origin.id);
+                setRackPin(circuitPath(origin, c)[0]?.key ?? '');
+              }}>{c.name} · {c.activePath === 'down' ? 'DOWN' : c.serviceIssue ?? 'UP'}</button>)}
+            </div>
+          </section>}
+          {activeScenarioId !== 'rack' && (custom || network.sites.some(s => s.rack)) && !north &&
             <ProtocolLab state={network} flow={protocols}
               change={(config, message) => setNetwork(prev => configureProtocols(prev, config, message))}
               inspect={handleSelectLink} />}
@@ -451,6 +476,7 @@ export function App() {
           custom={custom || network.sites.every(s => s.rack)}
           onAddPop={() => setEditor('pop')}
           onRack={changeRack}
+          openRack={(id, index) => setRackPin(pin(id, index))}
           onAddEquipment={unit => { setRackUnit(unit); setEditor('equipment'); }}
           north={north}
           peeringPanel={north && <PeeringLab policy={policy} flow={flow} change={handlePolicy} />}

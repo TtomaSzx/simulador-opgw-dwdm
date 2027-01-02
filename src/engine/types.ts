@@ -90,6 +90,8 @@ export interface SiteNode {
   switchModel?: SwitchModel;
   // Presence of a rack marks a user-defined POP, including an empty one.
   rack?: RackDevice[];
+  rackUnits?: number;
+  cables?: import('./cabling').Cable[];
   ports: SwitchPort[];
   olt?: OltDevice;
   router?: RouterDevice;
@@ -143,6 +145,9 @@ export interface ManeuverSession {
 }
 
 export interface Circuit {
+  sourcePort?: number;
+  targetPort?: number;
+  serviceIssue?: string;
   sourceDevice?: string;
   targetDevice?: string;
   switchedTransit?: boolean;
@@ -177,7 +182,7 @@ export interface NetworkLogEntry {
   id: string;
   timestamp: string;
   severity: LogSeverity;
-  category: 'OSPF' | 'MPLS' | 'POP' | 'FIBRA' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
+  category: 'CIRCUITO' | 'OSPF' | 'MPLS' | 'POP' | 'FIBRA' | 'OPGW' | 'DWDM' | 'SWITCH' | 'OLT' | 'ROTEADOR' | 'PROTEÇÃO' | 'MANOBRA';
   message: string;
 }
 
